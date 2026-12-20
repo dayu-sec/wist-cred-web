@@ -10,8 +10,8 @@ interface Props {
   view: IssuerKeysView | null;
   loading: boolean;
   error: string | null;
-  /** `quiet=true` 时不动 loading（后台轮询用）。 */
-  onReload: (quiet?: boolean) => void;
+  /** `quiet=true` 时不动 loading（后台轮询用）；返回 Promise 以便 await 刷新。 */
+  onReload: (quiet?: boolean) => void | Promise<void>;
 }
 
 function formatOptionalTime(epoch: number | null | undefined): string {
@@ -91,11 +91,12 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const running = Boolean(view?.root_rotation_running);
+  const busy = adding || starting || running || waitingRotation || loading;
 
   // 后台轮换在跑时轮询状态（quiet：不闪 loading）；跑完后自动停止。
   useEffect(() => {
     if (!running) return;
-    const timer = window.setInterval(() => onReload(true), 2000);
+    const timer = window.setInterval(() => void onReload(true), 2000);
     return () => window.clearInterval(timer);
   }, [running, onReload]);
 
@@ -103,7 +104,10 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
   useEffect(() => {
     if (!waitingRotation || !view || view.root_rotation_running) return;
     setWaitingRotation(false);
-    if (!view.root_rotation_last_error) {
+    if (view.root_rotation_last_error) {
+      // 失败：把“已开始…”的提示清掉，别让它和红色错误条同时挂着。
+      setNotice(null);
+    } else {
       setNotice(
         t(
           "手动轮转已完成：已收缩到新 root（详见轮转记录）。",
@@ -146,6 +150,9 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
     setActionError(null);
     try {
       await rotateIssuerRoot();
+      // 先等首次刷新拉回后台状态，再标记 waitingRotation：否则 effect 会看到旧 view
+      // （running=false）而误判为“已完成”。
+      await onReload();
       setWaitingRotation(true);
       setNotice(
         t(
@@ -153,10 +160,9 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
           "Manual rotation started in the background: waiting for keyset-consuming auth systems to acknowledge…",
         ),
       );
-      onReload();
     } catch (err) {
       setActionError(describe(err));
-      onReload();
+      void onReload();
     } finally {
       setStarting(false);
     }
@@ -185,7 +191,7 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
               <button
                 type="button"
                 className="ghost"
-                disabled={adding || starting || running || loading}
+                disabled={busy}
                 onClick={() => void addRoot()}
               >
                 {adding ? t("增加中…", "Adding…") : t("增加 root 公钥", "Add root key")}
@@ -195,12 +201,12 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
               <button
                 type="button"
                 className="ghost"
-                disabled={adding || starting || running || loading}
+                disabled={busy}
                 onClick={() => setConfirmRotate(true)}
               >
                 {starting
                   ? t("启动中…", "Starting…")
-                  : running
+                  : running || waitingRotation
                     ? t("轮转中…", "Rotating…")
                     : t("手动轮转", "Rotate now")}
               </button>

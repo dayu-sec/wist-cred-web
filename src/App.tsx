@@ -130,7 +130,7 @@ export default function App() {
 
   // 根密钥页的轮询用稳定回调（effect 依赖它；每次渲染新建 arrow 会把 interval 不断重置）。
   const reloadRootKeys = useCallback(
-    (quiet?: boolean) => void reloadIssuerKeys(quiet === true),
+    (quiet?: boolean) => reloadIssuerKeys(quiet === true),
     [reloadIssuerKeys],
   );
 
