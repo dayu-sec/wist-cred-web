@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.3-alpha] - 2026-12-21
+
+### 变更
+
+- 「根密钥」页的「怎么增加 root 公钥（轮换）」说明改为可复制的代码框：
+  - 加 root：`./scripts/rotate-issuer-root.sh`（默认只加，不等 peer）；
+  - 收缩：`./scripts/rotate-issuer-root.sh --finalize`；
+  - 自动轮换：`CRED_ISSUER_ROOT_ROTATE_DAYS: '90'` + `gops sys localize` / `gops run start`。
+
 ## [0.7.2-alpha] - 2026-12-21
 
 ### 新增

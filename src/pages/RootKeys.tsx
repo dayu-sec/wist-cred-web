@@ -4,7 +4,7 @@ import { ApiError, addIssuerRoot, rotateIssuerRoot } from "../api";
 import type { IssuerKeysView, RootRotationRecord } from "../api";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { t } from "../i18n";
-import { describe, formatTime } from "../ui";
+import { describe, copyText, formatTime } from "../ui";
 
 interface Props {
   view: IssuerKeysView | null;
@@ -46,6 +46,29 @@ function triggerLabel(record: RootRotationRecord): string {
 function rootsCell(roots: string[] | undefined): string {
   if (!roots || roots.length === 0) return "—";
   return roots.join(", ");
+}
+
+/** 一行可复制的命令框：复制就完事，不用手敲。 */
+function CopyLine({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="root-cmd">
+      <code>{text}</code>
+      <button
+        type="button"
+        className="ghost"
+        onClick={() => {
+          void copyText(text).then((ok) => {
+            if (!ok) return;
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1500);
+          });
+        }}
+      >
+        {copied ? t("已复制", "Copied") : t("复制", "Copy")}
+      </button>
+    </div>
+  );
 }
 
 /**
@@ -235,37 +258,50 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
               </details>
             )}
 
-            {/* 这个页面只读（不提供轮换按钮）：把“怎么加新 root 公钥”写清楚，
-                省得人对着当前 roots 猜操作入口。 */}
+            {/* 操作入口在右上的按钮；这里把命令行方式也写清楚（带可复制代码框）。 */}
             <details className="ticket-box root-help">
               <summary className="muted small">
                 {t("怎么增加 root 公钥（轮换）", "How to add a root public key (rotate)")}
               </summary>
               <div className="root-help-body">
                 <p className="muted small">
-                  {t("增加 root 公钥（不需要认证系统配合）：在栈目录运行", "Add a root public key (no peer action needed): run")}{" "}
-                  <span className="mono">scripts/rotate-issuer-root.sh --add-only</span>
                   {t(
-                    "（等价于 POST /api/v1/issuer-keys/roots）。cred 本地生成新 root，旧 root 与新 root 双签 keyset，并把新公钥写进 roots 元数据；旧 root 仍在，已有验证方不受影响。",
-                    " from the stack root (equivalent to POST /api/v1/issuer-keys/roots). cred generates a new root locally, dual-signs the keyset with the old and new roots, and adds the new public key to the roots metadata; the old root stays active, so existing verifiers are unaffected.",
+                    "增加 root 公钥（不需要认证系统配合；旧 root 仍在，不删任何东西）——在栈目录运行：",
+                    "Add a root public key (no peer action needed; old roots stay) — run from the stack root:",
+                  )}
+                </p>
+                <CopyLine text="./scripts/rotate-issuer-root.sh" />
+                <p className="muted small">
+                  {t("等价于 ", "Equivalent to ")}
+                  <span className="mono">POST /api/v1/issuer-keys/roots</span>
+                  {t(
+                    "：生成新 root，旧/新双签 keyset，并把新公钥写进 roots 元数据。",
+                    ": creates a new root, dual-signs the keyset with old and new roots, and adds the new public key to the roots metadata.",
                   )}
                 </p>
                 <p className="muted small">
-                  {t("收缩（移除旧 root）：运行", "Shrink (retire the old root): run")}{" "}
-                  <span className="mono">scripts/rotate-issuer-root.sh</span>
                   {t(
-                    "（等价于 POST /api/v1/issuer-keys/rotate-root）。先把新 root 加上，再等依赖 keyset 的认证系统确认新 generation 后收缩到只信新 root；有认证系统不可达或未确认时返回 409，保留双 root 的 pending（安全），重试同一命令从断点继续。",
-                    " (equivalent to POST /api/v1/issuer-keys/rotate-root). It adds the new root first, then waits for keyset-consuming auth systems to acknowledge the new generation before shrinking to the new root only. If any peer is unreachable or has not acknowledged, it returns 409 and keeps both roots pending (safe); rerun the same command to resume.",
+                    "收缩（移除旧 root；需要依赖 keyset 的认证系统确认）——在栈目录运行：",
+                    "Shrink (retire old roots; needs keyset-consuming auth systems to acknowledge) — run from the stack root:",
+                  )}
+                </p>
+                <CopyLine text="./scripts/rotate-issuer-root.sh --finalize" />
+                <p className="muted small">
+                  {t("等价于 ", "Equivalent to ")}
+                  <span className="mono">POST /api/v1/issuer-keys/rotate-root</span>
+                  {t(
+                    "：先把新 root 加上，再等依赖 keyset 的认证系统确认新 generation 后收缩到只信新 root；有认证系统不可达或未确认时返回 409，保留双 root 的 pending（安全），重试同一命令从断点继续。",
+                    ": adds the new root first, waits for keyset-consuming auth systems to acknowledge the new generation, then shrinks to the new root only. If a peer is unreachable or has not acknowledged it returns 409 and keeps both roots pending (safe); rerun the same command to resume.",
                   )}
                 </p>
                 <p className="muted small">
-                  {t("自动轮换：把", "Automatic rotation: set")}{" "}
-                  <span className="mono">CRED_ISSUER_ROOT_ROTATE_DAYS</span>
-                  {t(
-                    " 设为大于 0（values/<系统>/sys_value.yml），执行 gops sys localize 并重启 cred；到期先加新 root（无前置条件），再等确认后收缩，超时保留 pending、下个周期续跑。",
-                    " > 0 in values/<system>/sys_value.yml, run gops sys localize and restart cred. When due it adds the new root first (no precondition), then shrinks after peers acknowledge; timeouts keep pending and resume.",
-                  )}
+                  {t("自动轮换（到期先加 root，再等确认后收缩）：在 ", "Automatic rotation (adds a root when due, then shrinks after acknowledgement): in ")}
+                  <span className="mono">{t("values/<系统>/sys_value.yml", "values/<system>/sys_value.yml")}</span>
+                  {t(" 设 ", " set ")}
+                  <span className="mono">CRED_ISSUER_ROOT_ROTATE_DAYS: '90'</span>
+                  {t("，然后在栈目录执行：", ", then run from the stack root:")}
                 </p>
+                <CopyLine text={"gops sys localize\ngops run start"} />
                 <p className="muted small">
                   {t(
                     "下发：新 root 公钥随 keyset 的 roots 元数据 / trust bundle 下发；手工接入的验证方从上面「查看当前 root 公钥」复制（每行 alg:hex）并加入自己的信任锚。",

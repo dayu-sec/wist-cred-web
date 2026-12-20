@@ -1192,6 +1192,31 @@ tbody tr.fresh td {
   word-break: break-all;
 }
 
+.root-cmd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #0a1524;
+}
+
+.root-cmd code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.root-cmd button {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
 table.root-rotations {
   table-layout: fixed;
 }
