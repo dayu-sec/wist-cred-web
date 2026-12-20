@@ -322,6 +322,8 @@ export interface IssuerKeysView {
   last_root_rotated_at?: number | null;
   next_root_rotation_at?: number | null;
   root_rotation_last_error?: string | null;
+  /** 后台轮换任务是否正在执行（手动/定时）。 */
+  root_rotation_running?: boolean;
   /** 新的在前。 */
   root_rotations?: RootRotationRecord[];
 }
@@ -349,17 +351,19 @@ export function addIssuerRoot(kid?: string): Promise<AddRootResult> {
   });
 }
 
-/** 手动轮换（`POST /api/v1/issuer-keys/rotate-root`）：加新 root → 等 commit → 收缩旧 root。 */
-export interface RotateRootResult {
-  rotated: boolean;
-  kid: string;
-  generation: number;
-  roots: string[];
-  removed_roots: string[];
+/** 手动轮换（异步）：`POST /api/v1/issuer-keys/rotate-root` 立即返回 202，后台继续执行。 */
+export interface StartRotationResult {
+  started: boolean;
+  status?: string;
+  kid?: string | null;
+  timeout_seconds?: number;
+  root_rotation_running?: boolean;
+  root_rotation_pending?: string | null;
+  root_rotation_phase?: string;
 }
 
-export function rotateIssuerRoot(timeoutSeconds = 180): Promise<RotateRootResult> {
-  return request<RotateRootResult>("/issuer-keys/rotate-root", {
+export function rotateIssuerRoot(timeoutSeconds = 180): Promise<StartRotationResult> {
+  return request<StartRotationResult>("/issuer-keys/rotate-root", {
     method: "POST",
     body: JSON.stringify({ timeout_seconds: timeoutSeconds }),
   });

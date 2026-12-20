@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import { ApiError, addIssuerRoot, rotateIssuerRoot } from "../api";
+import { addIssuerRoot, rotateIssuerRoot } from "../api";
 import type { IssuerKeysView, RootRotationRecord } from "../api";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { t } from "../i18n";
@@ -10,7 +10,8 @@ interface Props {
   view: IssuerKeysView | null;
   loading: boolean;
   error: string | null;
-  onReload: () => void;
+  /** `quiet=true` 时不动 loading（后台轮询用）。 */
+  onReload: (quiet?: boolean) => void;
 }
 
 function formatOptionalTime(epoch: number | null | undefined): string {
@@ -84,10 +85,33 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
   const rootPublicKeys = view?.root_public_keys ?? [];
 
   const [adding, setAdding] = useState(false);
-  const [rotating, setRotating] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [waitingRotation, setWaitingRotation] = useState(false);
   const [confirmRotate, setConfirmRotate] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const running = Boolean(view?.root_rotation_running);
+
+  // 后台轮换在跑时轮询状态（quiet：不闪 loading）；跑完后自动停止。
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => onReload(true), 2000);
+    return () => window.clearInterval(timer);
+  }, [running, onReload]);
+
+  // 本次手动轮转从 running 变成不 running：给个结束提示（失败原因由上方 error 条展示）。
+  useEffect(() => {
+    if (!waitingRotation || !view || view.root_rotation_running) return;
+    setWaitingRotation(false);
+    if (!view.root_rotation_last_error) {
+      setNotice(
+        t(
+          "手动轮转已完成：已收缩到新 root（详见轮转记录）。",
+          "Manual rotation finished: old roots retired (see rotation history).",
+        ),
+      );
+    }
+  }, [waitingRotation, view]);
 
   async function addRoot() {
     setAdding(true);
@@ -117,34 +141,24 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
 
   async function rotateRoot() {
     setConfirmRotate(false);
-    setRotating(true);
+    setStarting(true);
     setNotice(null);
     setActionError(null);
     try {
-      const result = await rotateIssuerRoot();
+      await rotateIssuerRoot();
+      setWaitingRotation(true);
       setNotice(
         t(
-          "轮换完成：{kid}（generation {n}）；已移除旧 root：{removed}。",
-          "Rotation complete: {kid} (generation {n}); removed old roots: {removed}.",
-          {
-            kid: result.kid,
-            n: result.generation,
-            removed: result.removed_roots.join(", ") || "—",
-          },
+          "已开始手动轮转（后台执行）：等待依赖 keyset 的认证系统确认…",
+          "Manual rotation started in the background: waiting for keyset-consuming auth systems to acknowledge…",
         ),
       );
       onReload();
     } catch (err) {
-      // 服务端 409 会把阻塞原因记到 root_rotation_last_error（刷新后在上方显示）；
-      // 非 ApiError（网络等）才用本地错误条。
-      if (err instanceof ApiError) {
-        setActionError(null);
-      } else {
-        setActionError(describe(err));
-      }
+      setActionError(describe(err));
       onReload();
     } finally {
-      setRotating(false);
+      setStarting(false);
     }
   }
 
@@ -171,7 +185,7 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
               <button
                 type="button"
                 className="ghost"
-                disabled={adding || rotating || loading}
+                disabled={adding || starting || running || loading}
                 onClick={() => void addRoot()}
               >
                 {adding ? t("增加中…", "Adding…") : t("增加 root 公钥", "Add root key")}
@@ -181,13 +195,17 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
               <button
                 type="button"
                 className="ghost"
-                disabled={adding || rotating || loading}
+                disabled={adding || starting || running || loading}
                 onClick={() => setConfirmRotate(true)}
               >
-                {rotating ? t("轮转中…", "Rotating…") : t("手动轮转", "Rotate now")}
+                {starting
+                  ? t("启动中…", "Starting…")
+                  : running
+                    ? t("轮转中…", "Rotating…")
+                    : t("手动轮转", "Rotate now")}
               </button>
             )}
-            <button type="button" className="ghost" disabled={loading} onClick={onReload}>
+            <button type="button" className="ghost" disabled={loading} onClick={() => onReload()}>
               {loading ? t("刷新中…", "Refreshing…") : t("刷新", "Refresh")}
             </button>
           </div>
@@ -373,15 +391,15 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
       <ConfirmDialog
         open={confirmRotate}
         title={t("手动轮转 issuer root？", "Rotate the issuer root now?")}
-        confirmLabel={t("轮转", "Rotate")}
-        busy={rotating}
+        confirmLabel={t("开始轮转", "Rotate")}
+        busy={starting}
         onCancel={() => setConfirmRotate(false)}
         onConfirm={() => void rotateRoot()}
       >
         <p>
           {t(
-            "会确保新 root 已加（双签 keyset），再等依赖 keyset 的认证系统确认新 generation，然后收缩到只信新 root——旧 root 会被移除。",
-            "It ensures a new root is added (dual-signed keyset), waits for keyset-consuming auth systems to acknowledge the new generation, then shrinks to the new root only — old roots are removed.",
+            "会在后台启动轮转任务（立即返回，页面自动刷新进度）：先确保新 root 已加（双签 keyset），再等依赖 keyset 的认证系统确认新 generation，然后收缩到只信新 root——旧 root 会被移除。",
+            "Starts a background rotation (returns immediately; the page polls progress): ensures a new root is added (dual-signed keyset), waits for keyset-consuming auth systems to acknowledge the new generation, then shrinks to the new root only — old roots are removed.",
           )}
         </p>
         {view?.root_rotation_pending ? (
