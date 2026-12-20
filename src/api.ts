@@ -330,3 +330,38 @@ export function getIssuerKeys(): Promise<IssuerKeysView> {
   return request<IssuerKeysView>("/issuer-keys");
 }
 
+/** 增加新 root（`POST /api/v1/issuer-keys/roots`）：旧/新双签 keyset，不检查 peer、不等确认。 */
+export interface AddRootResult {
+  kid: string;
+  added: boolean;
+  generation: number;
+  roots: string[];
+  public_key_line?: string;
+  root_kids?: string[];
+  root_rotation_pending?: string | null;
+  root_rotation_phase?: string;
+}
+
+export function addIssuerRoot(kid?: string): Promise<AddRootResult> {
+  return request<AddRootResult>("/issuer-keys/roots", {
+    method: "POST",
+    body: JSON.stringify(kid ? { kid } : {}),
+  });
+}
+
+/** 手动轮换（`POST /api/v1/issuer-keys/rotate-root`）：加新 root → 等 commit → 收缩旧 root。 */
+export interface RotateRootResult {
+  rotated: boolean;
+  kid: string;
+  generation: number;
+  roots: string[];
+  removed_roots: string[];
+}
+
+export function rotateIssuerRoot(timeoutSeconds = 180): Promise<RotateRootResult> {
+  return request<RotateRootResult>("/issuer-keys/rotate-root", {
+    method: "POST",
+    body: JSON.stringify({ timeout_seconds: timeoutSeconds }),
+  });
+}
+

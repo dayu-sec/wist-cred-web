@@ -1,6 +1,10 @@
+import { useState } from "react";
+
+import { ApiError, addIssuerRoot, rotateIssuerRoot } from "../api";
 import type { IssuerKeysView, RootRotationRecord } from "../api";
+import { ConfirmDialog } from "../ConfirmDialog";
 import { t } from "../i18n";
-import { formatTime } from "../ui";
+import { describe, formatTime } from "../ui";
 
 interface Props {
   view: IssuerKeysView | null;
@@ -56,6 +60,71 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
   const intervalDays = view?.root_rotation_interval_days ?? 0;
   const rootPublicKeys = view?.root_public_keys ?? [];
 
+  const [adding, setAdding] = useState(false);
+  const [rotating, setRotating] = useState(false);
+  const [confirmRotate, setConfirmRotate] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  async function addRoot() {
+    setAdding(true);
+    setNotice(null);
+    setActionError(null);
+    try {
+      const result = await addIssuerRoot();
+      setNotice(
+        result.added
+          ? t(
+              "已增加新 root：{kid}（generation {n}）。旧 root 仍在，需要时再点「手动轮转」收缩。",
+              "Added root {kid} (generation {n}). The old root is still active; use “Rotate now” when you want to shrink.",
+              { kid: result.kid, n: result.generation },
+            )
+          : t("已有待确认的新 root：{kid}（generation {n}）。", "A new root is already pending: {kid} (generation {n}).", {
+              kid: result.kid,
+              n: result.generation,
+            }),
+      );
+      onReload();
+    } catch (err) {
+      setActionError(describe(err));
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  async function rotateRoot() {
+    setConfirmRotate(false);
+    setRotating(true);
+    setNotice(null);
+    setActionError(null);
+    try {
+      const result = await rotateIssuerRoot();
+      setNotice(
+        t(
+          "轮换完成：{kid}（generation {n}）；已移除旧 root：{removed}。",
+          "Rotation complete: {kid} (generation {n}); removed old roots: {removed}.",
+          {
+            kid: result.kid,
+            n: result.generation,
+            removed: result.removed_roots.join(", ") || "—",
+          },
+        ),
+      );
+      onReload();
+    } catch (err) {
+      // 服务端 409 会把阻塞原因记到 root_rotation_last_error（刷新后在上方显示）；
+      // 非 ApiError（网络等）才用本地错误条。
+      if (err instanceof ApiError) {
+        setActionError(null);
+      } else {
+        setActionError(describe(err));
+      }
+      onReload();
+    } finally {
+      setRotating(false);
+    }
+  }
+
   return (
     <>
       <section className="panel">
@@ -75,6 +144,26 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
                 n: view?.generation ?? 0,
               })}
             </span>
+            {hasKeyService && (
+              <button
+                type="button"
+                className="ghost"
+                disabled={adding || rotating || loading}
+                onClick={() => void addRoot()}
+              >
+                {adding ? t("增加中…", "Adding…") : t("增加 root 公钥", "Add root key")}
+              </button>
+            )}
+            {hasKeyService && (
+              <button
+                type="button"
+                className="ghost"
+                disabled={adding || rotating || loading}
+                onClick={() => setConfirmRotate(true)}
+              >
+                {rotating ? t("轮转中…", "Rotating…") : t("手动轮转", "Rotate now")}
+              </button>
+            )}
             <button type="button" className="ghost" disabled={loading} onClick={onReload}>
               {loading ? t("刷新中…", "Refreshing…") : t("刷新", "Refresh")}
             </button>
@@ -82,6 +171,8 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
         </div>
 
         {error && <div className="banner error">{error}</div>}
+        {actionError && <div className="banner error">{actionError}</div>}
+        {notice && <div className="banner link">{notice}</div>}
 
         {loading && !view ? (
           <p className="muted empty">{t("加载中…", "Loading…")}</p>
@@ -242,6 +333,35 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
           </table>
         )}
       </section>
+
+      <ConfirmDialog
+        open={confirmRotate}
+        title={t("手动轮转 issuer root？", "Rotate the issuer root now?")}
+        confirmLabel={t("轮转", "Rotate")}
+        busy={rotating}
+        onCancel={() => setConfirmRotate(false)}
+        onConfirm={() => void rotateRoot()}
+      >
+        <p>
+          {t(
+            "会确保新 root 已加（双签 keyset），再等依赖 keyset 的认证系统确认新 generation，然后收缩到只信新 root——旧 root 会被移除。",
+            "It ensures a new root is added (dual-signed keyset), waits for keyset-consuming auth systems to acknowledge the new generation, then shrinks to the new root only — old roots are removed.",
+          )}
+        </p>
+        {view?.root_rotation_pending ? (
+          <p className="warn">
+            {t("当前已有待确认的新 root：", "A new root is already pending: ")}
+            <span className="mono">{view.root_rotation_pending}</span>
+            {t("（继续会复用这一把）。", " (it will be reused).")}
+          </p>
+        ) : null}
+        <p className="muted small">
+          {t(
+            "有认证系统不可达或尚未确认时会返回冲突，并保留双 root 的 pending（安全），可以稍后重试。",
+            "If an auth system is unreachable or has not acknowledged, it returns a conflict and keeps both roots pending (safe); retry later.",
+          )}
+        </p>
+      </ConfirmDialog>
     </>
   );
 }

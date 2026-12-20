@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.2-alpha] - 2026-12-21
+
+### 新增
+
+- 「根密钥」页新增手动操作：
+  - 「增加 root 公钥」：`POST /api/v1/issuer-keys/roots`（旧/新双签 keyset，不检查 peer、不等确认、不移除旧 root）；
+  - 「手动轮转」：二次确认后 `POST /api/v1/issuer-keys/rotate-root`（加新 root → 等依赖 keyset 的认证系统确认 → 收缩旧 root），失败时保留双 root 的 pending。
+
 ## [0.7.1-alpha] - 2026-12-21
 
 ### 新增
