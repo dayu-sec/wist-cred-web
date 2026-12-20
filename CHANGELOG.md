@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1-alpha] - 2026-12-21
+
+### 新增
+
+- 有效期预设新增「10 年」；上限仍由服务端 `CRED_MAX_TTL_SECONDS` / `CRED_BREAK_GLASS_TTL_SECONDS` 决定（超限选项自动置灰）。
+- 「根密钥」页新增「怎么增加 root 公钥（轮换）」说明：加 root（`scripts/rotate-issuer-root.sh --add-only` / `POST /api/v1/issuer-keys/roots`）不需要认证系统配合；只有收缩旧 root 才需要依赖 keyset 的认证系统确认。
+
 ## [0.7.0-alpha] - 2026-12-20
 
 ### 新增

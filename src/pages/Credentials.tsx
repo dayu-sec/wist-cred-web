@@ -56,6 +56,7 @@ const TTL_PRESETS: { label: () => string; seconds: number | null }[] = [
   { label: () => t("1 个月", "1 month"), seconds: 30 * 86400 },
   { label: () => t("3 个月", "3 months"), seconds: 90 * 86400 },
   { label: () => t("1 年", "1 year"), seconds: 365 * 86400 },
+  { label: () => t("10 年", "10 years"), seconds: 10 * 365 * 86400 },
   { label: () => t("永久", "Never"), seconds: null },
 ];
 

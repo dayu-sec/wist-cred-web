@@ -1175,6 +1175,23 @@ tbody tr.fresh td {
   color: var(--muted);
 }
 
+.root-help-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.root-help-body p {
+  margin: 0;
+  line-height: 1.7;
+}
+
+.root-help-body .mono {
+  color: var(--text);
+  word-break: break-all;
+}
+
 table.root-rotations {
   table-layout: fixed;
 }
