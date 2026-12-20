@@ -15,7 +15,7 @@ import { copyText, describe, formatTime, formatVersion, humanDuration } from "..
 interface FormState {
   purpose: string;
   audience: string;
-  /** `null` = 用上限（页面上叫“永久”）。 */
+  /** 选中的预设秒数；`null` = 尚未选定（拿到上限后默认选上限内最长项）。 */
   ttlSeconds: number | null;
   breakGlass: boolean;
   /** 从认证系统登记的列表里选中的角色；不在这张表里的角色发不出去。 */
@@ -40,7 +40,13 @@ function roleTone(role: string): number {
   return hash % 6;
 }
 
-/** 常见有效期。`null` = 不传，服务端按上限算。 */
+/**
+ * 常见有效期。
+ *
+ * `null` 只用于「永久」占位：服务端没有永不过期的凭据（`expires_at` 总是
+ * `now + ttl`，且 `max_ttl_seconds` 必须 > 0），所以该选项始终禁用并标注原因，
+ * 不能让用户点了以后拿到一个被静默压到上限的短效凭据。
+ */
 const TTL_PRESETS: { label: () => string; seconds: number | null }[] = [
   { label: () => t("10 分钟", "10 min"), seconds: 600 },
   { label: () => t("1 小时", "1 hour"), seconds: 3600 },
@@ -521,9 +527,24 @@ export default function Credentials({
                 <span className="field-label">{t("有效期", "Valid for")}</span>
                 <div className="segmented" role="radiogroup" aria-label={t("有效期", "Valid for")}>
                   {TTL_PRESETS.map((preset) => {
-                    const selected = form.ttlSeconds === preset.seconds;
+                    const selected =
+                      preset.seconds !== null && form.ttlSeconds === preset.seconds;
+                    const never = preset.seconds === null;
                     const overCap =
-                      preset.seconds !== null && cap !== null && preset.seconds > cap;
+                      never || (cap !== null && preset.seconds! > cap);
+                    const why = never
+                      ? cap !== null
+                        ? t(
+                            "不支持永久凭据（服务端上限 {cap}）",
+                            "No never-expiring credentials (server cap: {cap})",
+                            { cap: humanDuration(cap) },
+                          )
+                        : t("不支持永久凭据", "No never-expiring credentials")
+                      : overCap
+                        ? t("超过上限 {cap}", "Exceeds the {cap} cap", {
+                            cap: humanDuration(cap!),
+                          })
+                        : undefined;
                     return (
                       <button
                         key={preset.label()}
@@ -532,7 +553,7 @@ export default function Credentials({
                         aria-checked={selected}
                         className={selected ? "segment active" : "segment"}
                         disabled={overCap}
-                        title={overCap ? `超过上限 ${humanDuration(cap!)}` : undefined}
+                        title={why}
                         onClick={() => {
                           setTouchedTtl(true);
                           setForm({ ...form, ttlSeconds: preset.seconds });

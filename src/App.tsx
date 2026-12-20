@@ -1,10 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { ApiError, getPolicy, getServiceVersion, listCredentials, listOnboardingPeers } from "./api";
-import type { Credential, IssuePolicy, OnboardingState, ServiceVersion } from "./api";
+import {
+  ApiError,
+  getIssuerKeys,
+  getPolicy,
+  getServiceVersion,
+  listCredentials,
+  listOnboardingPeers,
+} from "./api";
+import type {
+  Credential,
+  IssuePolicy,
+  IssuerKeysView,
+  OnboardingState,
+  ServiceVersion,
+} from "./api";
 import { AUTH_CHANGED_EVENT, clearPassword, getPassword } from "./auth";
 import { BrandMark } from "./BrandMark";
 import Credentials from "./pages/Credentials";
+import RootKeys from "./pages/RootKeys";
 import Systems from "./pages/Systems";
 import { setAppLocale, t, useLocale } from "./i18n";
 import Login from "./Login";
@@ -12,16 +26,17 @@ import { describe } from "./ui";
 
 const VERSION = import.meta.env.VITE_APP_VERSION ?? "";
 
-/** 两个页面。用 hash 路由，刷新和分享都能落回同一页（不引 react-router）。 */
-type Tab = "credentials" | "systems";
+/** 三个页面。用 hash 路由，刷新和分享都能落回同一页（不引 react-router）。 */
+type Tab = "credentials" | "systems" | "root-keys";
 
 const TABS: { key: Tab; label: () => string; hash: string }[] = [
   { key: "credentials", label: () => t("访问凭证", "Credentials"), hash: "#/credentials" },
   { key: "systems", label: () => t("认证系统", "Systems"), hash: "#/systems" },
+  { key: "root-keys", label: () => t("根密钥", "Root keys"), hash: "#/root-keys" },
 ];
 
 function tabFromHash(): Tab {
-  return window.location.hash === TABS[1].hash ? "systems" : "credentials";
+  return TABS.find((item) => item.hash === window.location.hash)?.key ?? "credentials";
 }
 
 export default function App() {
@@ -37,6 +52,9 @@ export default function App() {
 
   const [boarding, setBoarding] = useState<OnboardingState | null>(null);
   const [boardingError, setBoardingError] = useState<string | null>(null);
+  const [issuerKeys, setIssuerKeys] = useState<IssuerKeysView | null>(null);
+  const [rootKeysLoading, setRootKeysLoading] = useState(false);
+  const [rootKeysError, setRootKeysError] = useState<string | null>(null);
   const [policy, setPolicy] = useState<IssuePolicy | null>(null);
   // 服务端版本（wist-cred / wist-cred-stack）：公开端点，拿不到就是 null（显示 `—`）。
   const [serviceVersion, setServiceVersion] = useState<ServiceVersion | null>(null);
@@ -93,12 +111,35 @@ export default function App() {
     }
   }, []);
 
+  const reloadIssuerKeys = useCallback(async () => {
+    setRootKeysLoading(true);
+    try {
+      setIssuerKeys(await getIssuerKeys());
+      setRootKeysError(null);
+    } catch (err) {
+      if (needsLogin(err)) {
+        setLocked(true);
+        setRootKeysError(null);
+      } else {
+        setRootKeysError(describe(err));
+      }
+    } finally {
+      setRootKeysLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void reload();
     void reloadBoarding();
     void reloadPolicy();
     void reloadVersion();
   }, [reload, reloadBoarding, reloadPolicy, reloadVersion]);
+
+  // 根密钥页懒加载：切到该 tab 时拉一次，不把 keyset 轮询打进常驻请求。
+  useEffect(() => {
+    if (locked || tab !== "root-keys") return;
+    void reloadIssuerKeys();
+  }, [locked, tab, reloadIssuerKeys]);
 
   // 心跳状态是会变的：页面开着的时候轻量轮询一下，不然只能靠手动刷新。
   // 没登录时不轮询：否则每 10s 一次 401，把“没口令”刷成噪音。
@@ -131,6 +172,7 @@ export default function App() {
 
   async function refresh() {
     await Promise.all([reload(), reloadBoarding(), reloadPolicy(), reloadVersion()]);
+    if (tab === "root-keys") await reloadIssuerKeys();
   }
 
   function logout() {
@@ -138,6 +180,8 @@ export default function App() {
     setLocked(true);
     setItems([]);
     setBoarding(null);
+    setIssuerKeys(null);
+    setRootKeysError(null);
     setError(null);
     setBoardingError(null);
   }
@@ -226,6 +270,13 @@ export default function App() {
           credentials={items}
           onReload={() => void reloadBoarding()}
           onGoCredentials={() => go("credentials")}
+        />
+      ) : tab === "root-keys" ? (
+        <RootKeys
+          view={issuerKeys}
+          loading={rootKeysLoading}
+          error={rootKeysError}
+          onReload={() => void reloadIssuerKeys()}
         />
       ) : (
         <Credentials

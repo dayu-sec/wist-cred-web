@@ -1132,6 +1132,90 @@ tbody tr.fresh td {
   color: var(--muted);
 }
 
+/* ── 根密钥 / root 轮转记录 ─────────────────────────────────────────────── */
+.root-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px 18px;
+  margin: 16px 0 0;
+}
+
+.root-stat {
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.root-stat dt {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+
+.root-stat dd {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.root-public-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.root-public-keys code {
+  font-family: var(--mono);
+  font-size: 11px;
+  word-break: break-all;
+  color: var(--muted);
+}
+
+table.root-rotations {
+  table-layout: fixed;
+}
+
+table.root-rotations th:nth-child(1) {
+  width: 148px;
+}
+
+table.root-rotations th:nth-child(2) {
+  width: 92px;
+}
+
+table.root-rotations th:nth-child(3) {
+  width: 150px;
+}
+
+table.root-rotations th:nth-child(4) {
+  width: 120px;
+}
+
+table.root-rotations th:nth-child(5) {
+  width: 92px;
+}
+
+table.root-rotations th:nth-child(6),
+table.root-rotations th:nth-child(7) {
+  width: 120px;
+}
+
+table.root-rotations td {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+table.root-rotations .error-text {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  color: #ffc9c9;
+}
+
 .error-text {
   max-width: 26rem;
   overflow: hidden;

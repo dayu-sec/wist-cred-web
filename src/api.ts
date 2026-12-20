@@ -295,3 +295,38 @@ export function setPeerEndpoint(
   );
 }
 
+// ── issuer keyset / root 轮转 ─────────────────────────────────────────────
+
+export interface RootRotationRecord {
+  /** Unix 秒。 */
+  at: number;
+  status: "completed" | "failed" | string;
+  trigger: "manual" | "scheduled" | string;
+  operator?: string | null;
+  kid: string;
+  generation: number;
+  active_roots: string[];
+  removed_roots: string[];
+  error?: string | null;
+}
+
+/** `GET /api/v1/issuer-keys`：keyset 与 root 轮转状态（旧 cred 可能缺字段）。 */
+export interface IssuerKeysView {
+  generation: number;
+  root_kids?: string[];
+  root_public_keys?: string[];
+  root_public_key?: string;
+  root_rotation_pending?: string | null;
+  root_rotation_phase?: string;
+  root_rotation_interval_days?: number;
+  last_root_rotated_at?: number | null;
+  next_root_rotation_at?: number | null;
+  root_rotation_last_error?: string | null;
+  /** 新的在前。 */
+  root_rotations?: RootRotationRecord[];
+}
+
+export function getIssuerKeys(): Promise<IssuerKeysView> {
+  return request<IssuerKeysView>("/issuer-keys");
+}
+
