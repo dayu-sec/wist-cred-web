@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   anchorExpiryText,
   anchorKindLabel,
+  anchorPullProblem,
   anchorScopeText,
   anchorSourceLabel,
   anchorStatus,
@@ -58,5 +59,45 @@ describe("anchors 文案与状态口径", () => {
     expect(anchorExpiryText(makeAnchor({ not_after: "not-a-date", expired: true }))).toBe(
       "not-a-date",
     );
+  });
+
+  it("拉取提示：旧版本对端给友好文案，原始技术细节放 detail", () => {
+    const raw = "pull trust anchors from wist-center rejected: HTTP 404";
+    const problem = anchorPullProblem({
+      supported: false,
+      remote_revision: null,
+      last_applied_revision: null,
+      anchors: 0,
+      last_attempt_at: 1,
+      last_success_at: null,
+      last_error: raw,
+      last_trigger: "startup",
+    });
+    expect(problem?.text).toContain("对方系统版本较旧");
+    expect(problem?.text).not.toContain("HTTP 404");
+    expect(problem?.detail).toBe(raw);
+  });
+
+  it("拉取提示：网络失败 / 对端配置损坏 / 响应非法分别给对应文案", () => {
+    const base = {
+      supported: true,
+      remote_revision: null,
+      last_applied_revision: null,
+      anchors: 0,
+      last_attempt_at: 1,
+      last_success_at: null,
+      last_trigger: "scheduled",
+    };
+    expect(
+      anchorPullProblem({ ...base, last_error: "pull trust anchors from x failed: error sending request" })
+        ?.text,
+    ).toContain("连不上对方系统");
+    expect(
+      anchorPullProblem({ ...base, last_error: "HTTP 500 trust_anchors_unavailable" })?.text,
+    ).toContain("对方的信任证书配置有问题");
+    expect(
+      anchorPullProblem({ ...base, last_error: "invalid trust anchor response from url" })?.text,
+    ).toContain("对方返回的证书不合法");
+    expect(anchorPullProblem({ ...base, last_error: null })).toBeNull();
   });
 });

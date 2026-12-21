@@ -210,6 +210,36 @@ export interface OnboardingPeer {
   last_seen_at: number | null;
   latency_ms: number | null;
   last_error: string | null;
+  /** 信任锚拉取状态（cred 主动从该系统的 /api/v1/internal/trust-anchors 拉取）。 */
+  trust_anchors?: TrustAnchorPullStatus;
+}
+
+export interface TrustAnchorPullStatus {
+  /** null = 还没试过；false = 对端不支持该端点。 */
+  supported: boolean | null;
+  remote_revision: string | null;
+  last_applied_revision: string | null;
+  anchors: number;
+  last_attempt_at: number | null;
+  last_success_at: number | null;
+  last_error: string | null;
+  last_trigger: string | null;
+}
+
+export interface PullTrustAnchorsResult {
+  peer: string;
+  anchors: number;
+  created: number;
+  changed: boolean;
+  revision: string | null;
+}
+
+/** 手动触发一次信任锚拉取（同步；与后台自动拉取走同一条路径）。 */
+export function pullPeerTrustAnchors(peer: string): Promise<PullTrustAnchorsResult> {
+  return request<PullTrustAnchorsResult>(
+    `/peers/${encodeURIComponent(peer)}/trust-anchors/pull`,
+    { method: "POST" },
+  );
 }
 
 export interface OnboardingState {

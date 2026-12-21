@@ -49,6 +49,8 @@ function rootsCell(roots: string[] | undefined): string {
   return roots.join(", ");
 }
 
+
+
 /** 一行可复制的命令框：复制就完事，不用手敲。 */
 function CopyLine({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -234,6 +236,26 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
           <>
             <dl className="root-summary">
               <div className="root-stat">
+                <dt>{t("当前阶段", "Phase")}</dt>
+                <dd>{phaseLabel(view?.root_rotation_phase)}</dd>
+              </div>
+              <div className="root-stat">
+                <dt>{t("当前 roots", "Active roots")}</dt>
+                <dd className="mono root-kids">
+                  {view?.root_kids && view.root_kids.length > 0
+                    ? view.root_kids.map((kid) => (
+                        <span className="root-kid" key={kid}>
+                          {kid}
+                        </span>
+                      ))
+                    : "—"}
+                </dd>
+              </div>
+              <div className="root-stat">
+                <dt>{t("待确认新 root", "Pending new root")}</dt>
+                <dd className="mono">{view?.root_rotation_pending ?? "—"}</dd>
+              </div>
+              <div className="root-stat">
                 <dt>{t("自动轮换", "Auto rotation")}</dt>
                 <dd>
                   {intervalDays > 0
@@ -242,24 +264,12 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
                 </dd>
               </div>
               <div className="root-stat">
-                <dt>{t("当前阶段", "Phase")}</dt>
-                <dd>{phaseLabel(view?.root_rotation_phase)}</dd>
-              </div>
-              <div className="root-stat">
                 <dt>{t("上次轮转", "Last rotated")}</dt>
                 <dd>{formatOptionalTime(view?.last_root_rotated_at)}</dd>
               </div>
               <div className="root-stat">
                 <dt>{t("下次轮转", "Next rotation")}</dt>
                 <dd>{formatOptionalTime(view?.next_root_rotation_at)}</dd>
-              </div>
-              <div className="root-stat">
-                <dt>{t("待确认新 root", "Pending new root")}</dt>
-                <dd className="mono">{view?.root_rotation_pending ?? "—"}</dd>
-              </div>
-              <div className="root-stat">
-                <dt>{t("当前 roots", "Active roots")}</dt>
-                <dd className="mono">{rootsCell(view?.root_kids)}</dd>
               </div>
             </dl>
 
@@ -328,8 +338,8 @@ export default function RootKeys({ view, loading, error, onReload }: Props) {
                 <CopyLine text={"gops sys localize\ngops run start"} />
                 <p className="muted small">
                   {t(
-                    "下发：新 root 公钥随 keyset 的 roots 元数据 / trust bundle 下发；手工接入的验证方从上面「查看当前 root 公钥」复制（每行 alg:hex）并加入自己的信任锚。",
-                    "Delivery: the new root public key ships in the keyset roots metadata / trust bundle; manually enrolled verifiers copy it from “Show current root public keys” above (one alg:hex line each) and add it to their trust anchors.",
+                    "下发：新 root 公钥随 keyset 的 roots 元数据 / trust bundle 下发；手工接入的验证方从上面「查看当前 root 公钥」复制（每行 alg:hex）并加入自己的信任证书。",
+                    "Delivery: the new root public key ships in the keyset roots metadata / trust bundle; manually enrolled verifiers copy it from “Show current root public keys” above (one alg:hex line each) and add it to their trusted certificates.",
                   )}
                 </p>
               </div>

@@ -41,6 +41,31 @@ export function describe(error: unknown): string {
         { msg: error.message },
       );
     }
+    if (error.code === "trust_anchors_pull_unsupported") {
+      return t(
+        "对方系统版本较旧，暂不支持提供信任证书；升级该系统后重试即可，之后会自动恢复拉取。",
+        "This peer runs an older version and cannot serve trust certificates yet; upgrade it and retry — pulling resumes automatically afterwards.",
+      );
+    }
+    if (error.code === "peer_has_no_endpoint") {
+      return t(
+        "这个系统还没有收数地址：先点它的地址填上一个 HTTPS 地址，再拉取证书。",
+        "This auth system has no endpoint yet: click its address and add an HTTPS endpoint before pulling certificates.",
+      );
+    }
+    if (error.code === "push_not_configured") {
+      return t(
+        "cred 还没配置主动拉取所需的 mTLS 客户端（[push]）：让部署方补上配置后再试。",
+        "The cred service has no mTLS client configured for pulling ([push]): ask the operator to configure it and retry.",
+      );
+    }
+    if (error.code === "trust_anchors_pull_failed") {
+      return t(
+        "拉取证书失败：请确认对方系统在线、收数地址和证书配置有效，稍后可重试。（{msg}）",
+        "Could not pull certificates: check that the peer is online and its endpoint and certificates are valid, then retry later. ({msg})",
+        { msg: error.message },
+      );
+    }
     if (error.code === "verifier_rejected") {
       // 对端**收到并拒绝**：4xx 是配置/契约问题（重试无用），5xx 才是暂时性。
       const peer = error.fields?.peer ?? t("对方", "the verifier");

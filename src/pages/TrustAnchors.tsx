@@ -1,11 +1,11 @@
 import { Fragment, useState } from "react";
 
 import {
-  anchorExpiryText,
   anchorKindLabel,
   anchorScopeText,
   anchorSourceLabel,
   anchorStatus,
+  formatAnchorIso,
 } from "../anchors";
 import { getTrustAnchor, setTrustAnchorEnabled } from "../api";
 import type { TrustAnchor, TrustAnchorsView } from "../api";
@@ -20,7 +20,7 @@ interface Props {
 }
 
 /**
- * 信任锚：各认证系统上报 / cred 签发 / 管理员登记的证书公钥。
+ * 信任证书：各认证系统上报 / cred 签发 / 管理员登记的证书公钥。
  *
  * 数据来自 `GET /api/v1/trust-anchors`（默认摘要，不含 PEM；展开某一行时
  * 再用 `GET /api/v1/trust-anchors/{id}` 取该条的 PEM）。系统上报的锚一律先落
@@ -90,11 +90,11 @@ export default function TrustAnchors({ view, loading, error, onReload }: Props) 
       <section className="panel">
         <div className="panel-head">
           <div>
-            <h2>{t("信任锚（系统上报的公钥）", "Trust anchors (uploaded public keys)")}</h2>
+            <h2>{t("信任证书", "Trusted certificates")}</h2>
             <p className="muted small">
               {t(
-                "各认证系统接入/轮换后上报的证书公钥、cred 签发时自动登记的证书，以及管理员手工登记的站点 CA。",
-                "Certificate public keys reported by auth systems, certificates auto-registered by cred, and site CAs registered by an operator.",
+                "用于第三方系统通过 API 调用。",
+                "Used by third-party systems when calling via API.",
               )}
             </p>
           </div>
@@ -119,8 +119,8 @@ export default function TrustAnchors({ view, loading, error, onReload }: Props) 
         ) : anchors.length === 0 ? (
           <p className="muted empty">
             {t(
-              "还没有信任锚。认证系统接入后会在这里出现它上报的公钥（候选，需启用）。",
-              "No trust anchors yet. Enrolled auth systems will show the public keys they report here (as candidates needing approval).",
+              "还没有信任证书。认证系统接入后会在这里出现它上报的证书（候选，需启用）。",
+              "No trusted certificates yet. Enrolled auth systems will show the certificates they report here (as candidates needing approval).",
             )}
           </p>
         ) : (
@@ -128,7 +128,7 @@ export default function TrustAnchors({ view, loading, error, onReload }: Props) 
             <thead>
               <tr>
                 <th>{t("系统", "System")}</th>
-                <th>{t("公钥", "Public key")}</th>
+                <th>{t("证书", "Certificate")}</th>
                 <th>{t("来源", "Source")}</th>
                 <th>{t("作用域", "Scope")}</th>
                 <th>{t("到期", "Expires")}</th>
@@ -145,11 +145,15 @@ export default function TrustAnchors({ view, loading, error, onReload }: Props) 
                   <Fragment key={anchor.id}>
                     <tr>
                       <td>
-                        <div className="mono anchor-service">{anchor.service || "—"}</div>
+                        <div className="mono anchor-service" title={anchor.service || undefined}>
+                          {anchor.service || "—"}
+                        </div>
                         <div className="muted small">{anchorKindLabel(anchor.kind)}</div>
                       </td>
                       <td>
-                        <div className="mono anchor-id">{anchor.id}</div>
+                        <div className="mono anchor-id" title={anchor.id}>
+                          {anchor.id}
+                        </div>
                         <div className="muted small anchor-subject" title={anchor.subject}>
                           {anchor.subject}
                         </div>
@@ -165,7 +169,14 @@ export default function TrustAnchors({ view, loading, error, onReload }: Props) 
                         <div className="muted small mono">{anchor.updated_by || "—"}</div>
                       </td>
                       <td className="mono small">{anchorScopeText(anchor)}</td>
-                      <td className="mono small">{anchorExpiryText(anchor)}</td>
+                      <td className="anchor-expiry">
+                        <div className="mono small">{formatAnchorIso(anchor.not_after)}</div>
+                        {!anchor.expired && typeof anchor.days_until_expiry === "number" && (
+                          <div className="muted small">
+                            {t("剩余 {n} 天", "{n} days left", { n: anchor.days_until_expiry })}
+                          </div>
+                        )}
+                      </td>
                       <td>
                         <span className={status.className}>{status.label}</span>
                       </td>
@@ -176,7 +187,7 @@ export default function TrustAnchors({ view, loading, error, onReload }: Props) 
                             className="ghost"
                             onClick={() => void togglePem(anchor)}
                           >
-                            {isOpen ? t("收起公钥", "Hide key") : t("查看公钥", "Show key")}
+                            {isOpen ? t("收起证书", "Hide cert") : t("查看证书", "Show cert")}
                           </button>
                           <button
                             type="button"
@@ -208,14 +219,14 @@ export default function TrustAnchors({ view, loading, error, onReload }: Props) 
                       <tr className="anchor-pem-row">
                         <td colSpan={7}>
                           {pemLoading === anchor.id ? (
-                            <span className="muted small">{t("加载公钥中…", "Loading key…")}</span>
+                            <span className="muted small">{t("加载证书中…", "Loading cert…")}</span>
                           ) : pemError[anchor.id] ? (
                             <span className="error-text">{pemError[anchor.id]}</span>
                           ) : pem ? (
                             <>
                               <div className="anchor-pem-head">
                                 <span className="muted small">
-                                  {t("证书 PEM（公钥）", "Certificate PEM (public key)")}
+                                  {t("证书 PEM", "Certificate PEM")}
                                 </span>
                                 <button
                                   type="button"
@@ -230,7 +241,7 @@ export default function TrustAnchors({ view, loading, error, onReload }: Props) 
                               <pre className="anchor-pem">{pem}</pre>
                             </>
                           ) : (
-                            <span className="muted small">{t("该锚没有 PEM。", "No PEM on this anchor.")}</span>
+                            <span className="muted small">{t("该证书没有 PEM。", "No PEM on this certificate.")}</span>
                           )}
                         </td>
                       </tr>

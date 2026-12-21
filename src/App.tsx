@@ -35,7 +35,7 @@ type Tab = "credentials" | "systems" | "trust-anchors" | "root-keys";
 const TABS: { key: Tab; label: () => string; hash: string }[] = [
   { key: "credentials", label: () => t("访问凭证", "Credentials"), hash: "#/credentials" },
   { key: "systems", label: () => t("认证系统", "Systems"), hash: "#/systems" },
-  { key: "trust-anchors", label: () => t("信任锚", "Trust anchors"), hash: "#/trust-anchors" },
+  { key: "trust-anchors", label: () => t("信任证书", "Trusted certificates"), hash: "#/trust-anchors" },
   { key: "root-keys", label: () => t("根密钥", "Root keys"), hash: "#/root-keys" },
 ];
 

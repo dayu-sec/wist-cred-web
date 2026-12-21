@@ -281,7 +281,15 @@ button.peer-endpoint:hover {
 }
 
 .peer-keys-line {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   margin-top: 4px;
+}
+
+.peer-pull-error {
+  color: #ffc9c9;
+  overflow-wrap: anywhere;
 }
 
 .peer-keys-toggle {
@@ -1191,11 +1199,13 @@ tbody tr.fresh td {
   color: var(--muted);
 }
 
-/* ── 根密钥 / root 轮转记录 ─────────────────────────────────────────────── */
+/* ── 根密钥 / root 轮转记录 ─────────────────────────────────────────── */
+/* 6 张卡按 3×2 排：上排当前状态，下排轮转计划。最小列宽 240 保证
+   1002px 内容区正好 3 列，不会出现 5+1 的孤儿卡；窄屏自动降成 2/1 列。 */
 .root-summary {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 12px 18px;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px 16px;
   margin: 16px 0 0;
 }
 
@@ -1218,6 +1228,21 @@ tbody tr.fresh td {
   margin: 0;
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+
+.root-kids {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.root-kid {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .root-public-keys {
@@ -1317,29 +1342,30 @@ table.root-rotations .error-text {
   color: #ffc9c9;
 }
 
-/* 信任锚表：定宽列，公钥/作用域很长时在格内换行，不把操作列挤掉。 */
+/* 信任锚表：定宽列，公钥列吃掉剩余宽度，长内容在格内换行/省略，
+   总宽不得超过面板内容区（1002px @ 1440 视口），否则表格会顶出面板。 */
 table.trust-anchors {
   table-layout: fixed;
 }
 
 table.trust-anchors th:nth-child(1) {
-  width: 118px;
+  width: 116px;
 }
 
 table.trust-anchors th:nth-child(2) {
-  width: 220px;
+  width: auto;
 }
 
 table.trust-anchors th:nth-child(3) {
-  width: 128px;
+  width: 124px;
 }
 
 table.trust-anchors th:nth-child(4) {
-  width: 130px;
+  width: 132px;
 }
 
 table.trust-anchors th:nth-child(5) {
-  width: 164px;
+  width: 158px;
 }
 
 table.trust-anchors th:nth-child(6) {
@@ -1347,12 +1373,20 @@ table.trust-anchors th:nth-child(6) {
 }
 
 table.trust-anchors th:nth-child(7) {
-  width: 172px;
+  width: 148px;
 }
 
 table.trust-anchors td {
   font-size: 12px;
   overflow-wrap: anywhere;
+}
+
+table.trust-anchors .state {
+  white-space: nowrap;
+}
+
+.anchor-expiry {
+  line-height: 1.5;
 }
 
 table.trust-anchors .anchor-service,

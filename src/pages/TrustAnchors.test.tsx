@@ -44,7 +44,7 @@ beforeEach(() => {
 });
 
 describe("TrustAnchors 页", () => {
-  it("空态说明还没有信任锚", () => {
+  it("空态说明还没有信任证书", () => {
     render(
       <TrustAnchors
         view={{ revision: 0, generated_at: "", anchors: [], warnings: [] }}
@@ -53,10 +53,10 @@ describe("TrustAnchors 页", () => {
         onReload={vi.fn()}
       />,
     );
-    expect(screen.getByText(/还没有信任锚/)).toBeInTheDocument();
+    expect(screen.getByText(/还没有信任证书/)).toBeInTheDocument();
   });
 
-  it("列出上传的公钥与所属系统、来源、上传者、状态", () => {
+  it("列出上传的证书与所属系统、来源、上传者、状态", () => {
     render(<TrustAnchors view={VIEW} loading={false} error={null} onReload={vi.fn()} />);
 
     expect(screen.getByText("wist-hub-leaf")).toBeInTheDocument();
@@ -69,6 +69,8 @@ describe("TrustAnchors 页", () => {
     expect(screen.getByText("候选（未启用）")).toBeInTheDocument();
     expect(screen.getByText("已启用")).toBeInTheDocument();
     expect(screen.getAllByText("系统上报")).toHaveLength(2);
+    // 到期列：日期与剩余天数分行展示。
+    expect(screen.getAllByText("剩余 3650 天")).toHaveLength(2);
   });
 
   it("按系统排序展示（wist-hub 在 wist-ingest 之前）", () => {
@@ -78,23 +80,23 @@ describe("TrustAnchors 页", () => {
     expect(rows[1]).toHaveTextContent("wist-ingest-leaf");
   });
 
-  it("展开公钥时拉详情显示 PEM，再点收起", async () => {
+  it("展开证书时拉详情显示 PEM，再点收起", async () => {
     const user = userEvent.setup();
     render(<TrustAnchors view={VIEW} loading={false} error={null} onReload={vi.fn()} />);
 
     const firstRow = screen.getAllByRole("row")[1];
-    const showButtons = screen.getAllByRole("button", { name: "查看公钥" });
+    const showButtons = screen.getAllByRole("button", { name: "查看证书" });
     await user.click(showButtons[0]);
 
     expect(mockedGetTrustAnchor).toHaveBeenCalledWith("wist-hub-leaf");
     expect(await screen.findByText(/BEGIN CERTIFICATE/)).toBeInTheDocument();
     expect(firstRow).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "收起公钥" }));
+    await user.click(screen.getByRole("button", { name: "收起证书" }));
     expect(screen.queryByText(/BEGIN CERTIFICATE/)).not.toBeInTheDocument();
   });
 
-  it("启用候选公钥调用接口并刷新列表", async () => {
+  it("启用候选证书调用接口并刷新列表", async () => {
     const user = userEvent.setup();
     const onReload = vi.fn();
     render(<TrustAnchors view={VIEW} loading={false} error={null} onReload={onReload} />);
@@ -109,7 +111,7 @@ describe("TrustAnchors 页", () => {
     });
   });
 
-  it("停用已启用的公钥", async () => {
+  it("停用已启用的证书", async () => {
     const user = userEvent.setup();
     render(<TrustAnchors view={VIEW} loading={false} error={null} onReload={vi.fn()} />);
 
@@ -137,7 +139,7 @@ describe("TrustAnchors 页", () => {
     mockedGetTrustAnchor.mockRejectedValueOnce(new Error("detail failed"));
     render(<TrustAnchors view={VIEW} loading={false} error={null} onReload={vi.fn()} />);
 
-    await user.click(screen.getAllByRole("button", { name: "查看公钥" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "查看证书" })[0]);
 
     expect(await screen.findByText("detail failed")).toBeInTheDocument();
   });

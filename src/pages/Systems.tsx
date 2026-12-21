@@ -4,6 +4,7 @@ import type { FormEvent } from "react";
 import {
   anchorExpiryText,
   anchorKindLabel,
+  anchorPullProblem,
   anchorSourceLabel,
   anchorStatus,
 } from "../anchors";
@@ -12,6 +13,7 @@ import {
   deletePeer,
   getTrustAnchor,
   mintOnboardingLink,
+  pullPeerTrustAnchors,
   setPeerEndpoint,
   setTrustAnchorEnabled,
 } from "../api";
@@ -25,14 +27,14 @@ import type {
 } from "../api";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { t } from "../i18n";
-import { copyText, describe, ticketFromPath } from "../ui";
+import { copyText, describe, formatTime, ticketFromPath } from "../ui";
 
 interface Props {
   boarding: OnboardingState | null;
   error: string | null;
   /** 已发放凭据：删除确认里要说清"它还有 N 条没吊销"。 */
   credentials: Credential[];
-  /** 信任锚（系统上报的公钥）：按系统名挂到对应那一行。 */
+  /** 信任证书（系统上报的公钥）：按系统名挂到对应那一行。 */
   trustAnchors: TrustAnchorsView | null;
   anchorsError: string | null;
   onReload: () => void;
@@ -92,6 +94,9 @@ export default function Systems({
   const [anchorBusy, setAnchorBusy] = useState<string | null>(null);
   const [anchorError, setAnchorError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  /** 正在手动拉取公钥的系统名；`null` = 没在拉。 */
+  const [pulling, setPulling] = useState<string | null>(null);
+  const [pullNotice, setPullNotice] = useState<string | null>(null);
 
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
@@ -241,6 +246,33 @@ export default function Systems({
     window.setTimeout(() => setCopiedKey((current) => (current === anchor.id ? null : current)), 1500);
   }
 
+  async function pullAnchors(peerName: string) {
+    setPulling(peerName);
+    setAnchorError(null);
+    setPullNotice(null);
+    try {
+      const result = await pullPeerTrustAnchors(peerName);
+      setPullNotice(
+        result.created > 0
+          ? t(
+              "已从 {peer} 拉取证书：{n} 张（新增 {added} 张候选，需启用）。",
+              "Pulled certificates from {peer}: {n} (with {added} new candidate(s) needing approval).",
+              { peer: peerName, n: result.anchors, added: result.created },
+            )
+          : t(
+              "已从 {peer} 拉取证书：{n} 张（无变化）。",
+              "Pulled certificates from {peer}: {n} (no changes).",
+              { peer: peerName, n: result.anchors },
+            ),
+      );
+      await Promise.all([onReloadAnchors(), Promise.resolve(onReload())]);
+    } catch (err) {
+      setAnchorError(describe(err));
+    } finally {
+      setPulling(null);
+    }
+  }
+
   const shown = localError ?? error;
   const peers = boarding?.peers ?? [];
   /** 待删除的系统还有几条凭据（确认框里要说清：删除不吊销它们）。 */
@@ -300,6 +332,8 @@ export default function Systems({
 
         {shown && <div className="banner error">{shown}</div>}
         {anchorsError && <div className="banner error">{anchorsError}</div>}
+        {anchorError && <div className="banner error">{anchorError}</div>}
+        {pullNotice && <div className="banner link">{pullNotice}</div>}
 
         {boarding && !boarding.push_enabled && (
           <p className="warn">
@@ -318,6 +352,9 @@ export default function Systems({
                 (anchor) => anchor.service.toLowerCase() === peer.name.toLowerCase(),
               );
               const keysOpen = expandedKeys === peer.name;
+              const pullProblem = peer.trust_anchors
+                ? anchorPullProblem(peer.trust_anchors)
+                : null;
               return (
                 <li className="peer-row" key={peer.name}>
                   <div className="peer-id">
@@ -386,10 +423,27 @@ export default function Systems({
                         : t("角色未登记 — 接入时带 --roles", "No roles registered — pass --roles when enrolling")}
                     </span>
                     <div className="peer-keys-line">
+                      {pullProblem && (
+                        <span
+                          className="muted small peer-pull-error"
+                          title={pullProblem.detail ?? undefined}
+                        >
+                          {pullProblem.text}
+                        </span>
+                      )}
+                      {peer.trust_anchors &&
+                        peer.trust_anchors.last_success_at !== null &&
+                        !peer.trust_anchors.last_error && (
+                          <span className="muted small">
+                            {t("上次拉取 ", "Last pulled ")}
+                            {formatTime(peer.trust_anchors.last_success_at)} ·{" "}
+                            {t("{n} 张", "{n} cert(s)", { n: peer.trust_anchors.anchors })}
+                          </span>
+                        )}
                       {trustAnchors === null ? (
-                        <span className="muted small">{t("公钥加载中…", "Loading public keys…")}</span>
+                        <span className="muted small">{t("证书加载中…", "Loading certificates…")}</span>
                       ) : peerAnchors.length === 0 ? (
-                        <span className="muted small">{t("未上传公钥", "No public key uploaded")}</span>
+                        <span className="muted small">{t("未上传证书", "No certificate uploaded")}</span>
                       ) : (
                         <button
                           type="button"
@@ -397,14 +451,32 @@ export default function Systems({
                           onClick={() => toggleKeys(peer.name)}
                         >
                           {keysOpen
-                            ? t("收起公钥（{n} 把）", "Hide public keys ({n})", { n: peerAnchors.length })
-                            : t("查看公钥（{n} 把）", "Show public keys ({n})", { n: peerAnchors.length })}
+                            ? t("收起证书（{n} 张）", "Hide certificates ({n})", { n: peerAnchors.length })
+                            : t("查看证书（{n} 张）", "Show certificates ({n})", { n: peerAnchors.length })}
                         </button>
                       )}
                     </div>
                   </div>
 
                   <div className="peer-actions">
+                    <button
+                      type="button"
+                      className="ghost"
+                      disabled={pulling !== null || !peer.endpoint}
+                      title={
+                        peer.endpoint
+                          ? t(
+                              "让 cred 主动向这个系统拉取信任证书",
+                              "Ask cred to pull trusted certificates from this system now",
+                            )
+                          : t("缺收数地址，无法拉取", "No endpoint: cannot pull")
+                      }
+                      onClick={() => void pullAnchors(peer.name)}
+                    >
+                      {pulling === peer.name
+                        ? t("拉取中…", "Pulling…")
+                        : t("立即拉取证书", "Pull certificates")}
+                    </button>
                     <button
                       type="button"
                       className="ghost"
@@ -433,7 +505,6 @@ export default function Systems({
 
                   {keysOpen && peerAnchors.length > 0 && (
                     <div className="peer-keys-panel">
-                      {anchorError && <div className="banner error">{anchorError}</div>}
                       {peerAnchors.map((anchor) => {
                         const status = anchorStatus(anchor);
                         const pemVisible = openPem === anchor.id;
@@ -455,8 +526,8 @@ export default function Systems({
                                   onClick={() => void togglePem(anchor)}
                                 >
                                   {pemVisible
-                                    ? t("收起公钥", "Hide key")
-                                    : t("展开公钥", "Show key")}
+                                    ? t("收起证书", "Hide cert")
+                                    : t("展开证书", "Show cert")}
                                 </button>
                                 <button
                                   type="button"
@@ -479,7 +550,7 @@ export default function Systems({
                               <div className="peer-key-pem">
                                 {pemLoading === anchor.id ? (
                                   <span className="muted small">
-                                    {t("加载公钥中…", "Loading key…")}
+                                    {t("加载证书中…", "Loading cert…")}
                                   </span>
                                 ) : pemError[anchor.id] ? (
                                   <span className="error-text">{pemError[anchor.id]}</span>
@@ -487,7 +558,7 @@ export default function Systems({
                                   <>
                                     <div className="anchor-pem-head">
                                       <span className="muted small">
-                                        {t("证书 PEM（公钥）", "Certificate PEM (public key)")}
+                                        {t("证书 PEM", "Certificate PEM")}
                                       </span>
                                       <button
                                         type="button"
@@ -503,7 +574,7 @@ export default function Systems({
                                   </>
                                 ) : (
                                   <span className="muted small">
-                                    {t("该锚没有 PEM。", "No PEM on this anchor.")}
+                                    {t("该证书没有 PEM。", "No PEM on this certificate.")}
                                   </span>
                                 )}
                               </div>
