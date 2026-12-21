@@ -32,3 +32,7 @@ jobs:
 
       - name: Type check & build
         run: npm run build
+
+      # vitest（jsdom + Testing Library）：组件行为用例，锁公钥展示/启用停用等交互。
+      - name: Test
+        run: npm test

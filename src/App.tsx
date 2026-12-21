@@ -7,6 +7,7 @@ import {
   getServiceVersion,
   listCredentials,
   listOnboardingPeers,
+  listTrustAnchors,
 } from "./api";
 import type {
   Credential,
@@ -14,24 +15,27 @@ import type {
   IssuerKeysView,
   OnboardingState,
   ServiceVersion,
+  TrustAnchorsView,
 } from "./api";
 import { AUTH_CHANGED_EVENT, clearPassword, getPassword } from "./auth";
 import { BrandMark } from "./BrandMark";
 import Credentials from "./pages/Credentials";
 import RootKeys from "./pages/RootKeys";
 import Systems from "./pages/Systems";
+import TrustAnchors from "./pages/TrustAnchors";
 import { setAppLocale, t, useLocale } from "./i18n";
 import Login from "./Login";
 import { describe } from "./ui";
 
 const VERSION = import.meta.env.VITE_APP_VERSION ?? "";
 
-/** 三个页面。用 hash 路由，刷新和分享都能落回同一页（不引 react-router）。 */
-type Tab = "credentials" | "systems" | "root-keys";
+/** 四个页面。用 hash 路由，刷新和分享都能落回同一页（不引 react-router）。 */
+type Tab = "credentials" | "systems" | "trust-anchors" | "root-keys";
 
 const TABS: { key: Tab; label: () => string; hash: string }[] = [
   { key: "credentials", label: () => t("访问凭证", "Credentials"), hash: "#/credentials" },
   { key: "systems", label: () => t("认证系统", "Systems"), hash: "#/systems" },
+  { key: "trust-anchors", label: () => t("信任锚", "Trust anchors"), hash: "#/trust-anchors" },
   { key: "root-keys", label: () => t("根密钥", "Root keys"), hash: "#/root-keys" },
 ];
 
@@ -55,6 +59,9 @@ export default function App() {
   const [issuerKeys, setIssuerKeys] = useState<IssuerKeysView | null>(null);
   const [rootKeysLoading, setRootKeysLoading] = useState(false);
   const [rootKeysError, setRootKeysError] = useState<string | null>(null);
+  const [trustAnchors, setTrustAnchors] = useState<TrustAnchorsView | null>(null);
+  const [trustAnchorsLoading, setTrustAnchorsLoading] = useState(false);
+  const [trustAnchorsError, setTrustAnchorsError] = useState<string | null>(null);
   const [policy, setPolicy] = useState<IssuePolicy | null>(null);
   // 服务端版本（wist-cred / wist-cred-stack）：公开端点，拿不到就是 null（显示 `—`）。
   const [serviceVersion, setServiceVersion] = useState<ServiceVersion | null>(null);
@@ -134,6 +141,28 @@ export default function App() {
     [reloadIssuerKeys],
   );
 
+  const reloadTrustAnchors = useCallback(async (quiet = false) => {
+    if (!quiet) setTrustAnchorsLoading(true);
+    try {
+      setTrustAnchors(await listTrustAnchors());
+      setTrustAnchorsError(null);
+    } catch (err) {
+      if (needsLogin(err)) {
+        setLocked(true);
+        setTrustAnchorsError(null);
+      } else {
+        setTrustAnchorsError(describe(err));
+      }
+    } finally {
+      if (!quiet) setTrustAnchorsLoading(false);
+    }
+  }, []);
+
+  const reloadTrustAnchorsStable = useCallback(
+    (quiet?: boolean) => reloadTrustAnchors(quiet === true),
+    [reloadTrustAnchors],
+  );
+
   useEffect(() => {
     void reload();
     void reloadBoarding();
@@ -146,6 +175,12 @@ export default function App() {
     if (locked || tab !== "root-keys") return;
     void reloadIssuerKeys();
   }, [locked, tab, reloadIssuerKeys]);
+
+  // 信任锚页懒加载；认证系统页也要用（按系统展开上传的公钥）。
+  useEffect(() => {
+    if (locked || (tab !== "trust-anchors" && tab !== "systems")) return;
+    void reloadTrustAnchors();
+  }, [locked, tab, reloadTrustAnchors]);
 
   // 心跳状态是会变的：页面开着的时候轻量轮询一下，不然只能靠手动刷新。
   // 没登录时不轮询：否则每 10s 一次 401，把“没口令”刷成噪音。
@@ -179,6 +214,7 @@ export default function App() {
   async function refresh() {
     await Promise.all([reload(), reloadBoarding(), reloadPolicy(), reloadVersion()]);
     if (tab === "root-keys") await reloadIssuerKeys();
+    if (tab === "trust-anchors" || tab === "systems") await reloadTrustAnchors();
   }
 
   function logout() {
@@ -188,6 +224,8 @@ export default function App() {
     setBoarding(null);
     setIssuerKeys(null);
     setRootKeysError(null);
+    setTrustAnchors(null);
+    setTrustAnchorsError(null);
     setError(null);
     setBoardingError(null);
   }
@@ -274,8 +312,18 @@ export default function App() {
           boarding={boarding}
           error={boardingError}
           credentials={items}
+          trustAnchors={trustAnchors}
+          anchorsError={trustAnchorsError}
           onReload={() => void reloadBoarding()}
+          onReloadAnchors={reloadTrustAnchorsStable}
           onGoCredentials={() => go("credentials")}
+        />
+      ) : tab === "trust-anchors" ? (
+        <TrustAnchors
+          view={trustAnchors}
+          loading={trustAnchorsLoading}
+          error={trustAnchorsError}
+          onReload={reloadTrustAnchorsStable}
         />
       ) : tab === "root-keys" ? (
         <RootKeys

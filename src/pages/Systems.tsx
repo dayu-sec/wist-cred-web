@@ -1,8 +1,28 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 
-import { createPeer, deletePeer, mintOnboardingLink, setPeerEndpoint } from "../api";
-import type { Credential, OnboardingLink, OnboardingPeer, OnboardingState } from "../api";
+import {
+  anchorExpiryText,
+  anchorKindLabel,
+  anchorSourceLabel,
+  anchorStatus,
+} from "../anchors";
+import {
+  createPeer,
+  deletePeer,
+  getTrustAnchor,
+  mintOnboardingLink,
+  setPeerEndpoint,
+  setTrustAnchorEnabled,
+} from "../api";
+import type {
+  Credential,
+  OnboardingLink,
+  OnboardingPeer,
+  OnboardingState,
+  TrustAnchor,
+  TrustAnchorsView,
+} from "../api";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { t } from "../i18n";
 import { copyText, describe, ticketFromPath } from "../ui";
@@ -12,7 +32,11 @@ interface Props {
   error: string | null;
   /** 已发放凭据：删除确认里要说清"它还有 N 条没吊销"。 */
   credentials: Credential[];
+  /** 信任锚（系统上报的公钥）：按系统名挂到对应那一行。 */
+  trustAnchors: TrustAnchorsView | null;
+  anchorsError: string | null;
   onReload: () => void;
+  onReloadAnchors: () => void | Promise<void>;
   /** 去「访问凭证」页（接好之后紧接着要发凭证）。 */
   onGoCredentials: () => void;
 }
@@ -47,13 +71,27 @@ export default function Systems({
   boarding,
   error,
   credentials,
+  trustAnchors,
+  anchorsError,
   onReload,
+  onReloadAnchors,
   onGoCredentials,
 }: Props) {
   const [link, setLink] = useState<OnboardingLink | null>(null);
   const [minting, setMinting] = useState<string | null>(null);
   const [copied, setCopied] = useState<"" | "ticket">("");
   const [localError, setLocalError] = useState<string | null>(null);
+
+  /** 展开了公钥列表的系统名；`null` = 都收起。 */
+  const [expandedKeys, setExpandedKeys] = useState<string | null>(null);
+  /** 展开了 PEM 的锚 id；同一时刻只开一份，免得页面被长 PEM 埋掉。 */
+  const [openPem, setOpenPem] = useState<string | null>(null);
+  const [pemById, setPemById] = useState<Record<string, string>>({});
+  const [pemLoading, setPemLoading] = useState<string | null>(null);
+  const [pemError, setPemError] = useState<Record<string, string>>({});
+  const [anchorBusy, setAnchorBusy] = useState<string | null>(null);
+  const [anchorError, setAnchorError] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
@@ -156,6 +194,53 @@ export default function Systems({
     }
   }
 
+  function toggleKeys(peerName: string) {
+    setAnchorError(null);
+    setExpandedKeys((current) => (current === peerName ? null : peerName));
+  }
+
+  async function togglePem(anchor: TrustAnchor) {
+    if (openPem === anchor.id) {
+      setOpenPem(null);
+      return;
+    }
+    setOpenPem(anchor.id);
+    if (pemById[anchor.id]) return;
+    setPemLoading(anchor.id);
+    setPemError((prev) => {
+      const next = { ...prev };
+      delete next[anchor.id];
+      return next;
+    });
+    try {
+      const detail = await getTrustAnchor(anchor.id);
+      setPemById((prev) => ({ ...prev, [anchor.id]: detail.pem ?? "" }));
+    } catch (err) {
+      setPemError((prev) => ({ ...prev, [anchor.id]: describe(err) }));
+    } finally {
+      setPemLoading((current) => (current === anchor.id ? null : current));
+    }
+  }
+
+  async function toggleAnchorEnabled(anchor: TrustAnchor) {
+    setAnchorBusy(anchor.id);
+    setAnchorError(null);
+    try {
+      await setTrustAnchorEnabled(anchor.id, !anchor.enabled);
+      await onReloadAnchors();
+    } catch (err) {
+      setAnchorError(describe(err));
+    } finally {
+      setAnchorBusy(null);
+    }
+  }
+
+  async function copyKeyPem(anchor: TrustAnchor, pem: string) {
+    if (!(await copyText(pem))) return;
+    setCopiedKey(anchor.id);
+    window.setTimeout(() => setCopiedKey((current) => (current === anchor.id ? null : current)), 1500);
+  }
+
   const shown = localError ?? error;
   const peers = boarding?.peers ?? [];
   /** 待删除的系统还有几条凭据（确认框里要说清：删除不吊销它们）。 */
@@ -214,6 +299,7 @@ export default function Systems({
         </div>
 
         {shown && <div className="banner error">{shown}</div>}
+        {anchorsError && <div className="banner error">{anchorsError}</div>}
 
         {boarding && !boarding.push_enabled && (
           <p className="warn">
@@ -228,6 +314,10 @@ export default function Systems({
             {peers.map((peer) => {
               const health = healthOf(peer);
               const isEditing = editing === peer.name;
+              const peerAnchors = (trustAnchors?.anchors ?? []).filter(
+                (anchor) => anchor.service.toLowerCase() === peer.name.toLowerCase(),
+              );
+              const keysOpen = expandedKeys === peer.name;
               return (
                 <li className="peer-row" key={peer.name}>
                   <div className="peer-id">
@@ -295,6 +385,23 @@ export default function Systems({
                         ? peer.roles.join(" · ")
                         : t("角色未登记 — 接入时带 --roles", "No roles registered — pass --roles when enrolling")}
                     </span>
+                    <div className="peer-keys-line">
+                      {trustAnchors === null ? (
+                        <span className="muted small">{t("公钥加载中…", "Loading public keys…")}</span>
+                      ) : peerAnchors.length === 0 ? (
+                        <span className="muted small">{t("未上传公钥", "No public key uploaded")}</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="linklike peer-keys-toggle"
+                          onClick={() => toggleKeys(peer.name)}
+                        >
+                          {keysOpen
+                            ? t("收起公钥（{n} 把）", "Hide public keys ({n})", { n: peerAnchors.length })
+                            : t("查看公钥（{n} 把）", "Show public keys ({n})", { n: peerAnchors.length })}
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="peer-actions">
@@ -322,6 +429,89 @@ export default function Systems({
                     <p className="peer-error" title={peer.last_error}>
                       {peer.last_error}
                     </p>
+                  )}
+
+                  {keysOpen && peerAnchors.length > 0 && (
+                    <div className="peer-keys-panel">
+                      {anchorError && <div className="banner error">{anchorError}</div>}
+                      {peerAnchors.map((anchor) => {
+                        const status = anchorStatus(anchor);
+                        const pemVisible = openPem === anchor.id;
+                        const pem = pemById[anchor.id];
+                        return (
+                          <div className="peer-key" key={anchor.id}>
+                            <div className="peer-key-head">
+                              <span className="mono peer-key-id">{anchor.id}</span>
+                              <span className={status.className}>{status.label}</span>
+                              <span className="muted small">
+                                {anchorKindLabel(anchor.kind)} · {anchorSourceLabel(anchor.source)} ·{" "}
+                                {anchor.updated_by || "—"}
+                              </span>
+                              <span className="muted small">{anchorExpiryText(anchor)}</span>
+                              <div className="peer-key-actions">
+                                <button
+                                  type="button"
+                                  className="ghost"
+                                  onClick={() => void togglePem(anchor)}
+                                >
+                                  {pemVisible
+                                    ? t("收起公钥", "Hide key")
+                                    : t("展开公钥", "Show key")}
+                                </button>
+                                <button
+                                  type="button"
+                                  className={anchor.enabled ? "ghost" : undefined}
+                                  disabled={anchorBusy === anchor.id}
+                                  onClick={() => void toggleAnchorEnabled(anchor)}
+                                >
+                                  {anchorBusy === anchor.id
+                                    ? t("保存中…", "Saving…")
+                                    : anchor.enabled
+                                      ? t("停用", "Disable")
+                                      : t("启用", "Enable")}
+                                </button>
+                              </div>
+                            </div>
+                            <div className="muted small mono peer-key-fp" title={anchor.sha256}>
+                              sha256 {anchor.sha256}
+                            </div>
+                            {pemVisible && (
+                              <div className="peer-key-pem">
+                                {pemLoading === anchor.id ? (
+                                  <span className="muted small">
+                                    {t("加载公钥中…", "Loading key…")}
+                                  </span>
+                                ) : pemError[anchor.id] ? (
+                                  <span className="error-text">{pemError[anchor.id]}</span>
+                                ) : pem ? (
+                                  <>
+                                    <div className="anchor-pem-head">
+                                      <span className="muted small">
+                                        {t("证书 PEM（公钥）", "Certificate PEM (public key)")}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        className="ghost"
+                                        onClick={() => void copyKeyPem(anchor, pem)}
+                                      >
+                                        {copiedKey === anchor.id
+                                          ? t("已复制", "Copied")
+                                          : t("复制 PEM", "Copy PEM")}
+                                      </button>
+                                    </div>
+                                    <pre className="anchor-pem">{pem}</pre>
+                                  </>
+                                ) : (
+                                  <span className="muted small">
+                                    {t("该锚没有 PEM。", "No PEM on this anchor.")}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   )}
                 </li>
               );

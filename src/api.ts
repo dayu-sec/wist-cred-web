@@ -369,3 +369,61 @@ export function rotateIssuerRoot(timeoutSeconds = 180): Promise<StartRotationRes
   });
 }
 
+// ── 信任锚（各系统上报 / 登记的证书公钥）──────────────────────────────
+
+/** 信任锚来源：服务侧持券上报 / cred 签发时自动登记 / 管理员手工登记。 */
+export type TrustAnchorSource = "peer" | "cred-issued" | "manual" | string;
+
+/** 一条信任锚（一张公钥证书）；列表默认不带 `pem`，展开时用详情接口取。 */
+export interface TrustAnchor {
+  id: string;
+  kind: "ca" | "leaf" | string;
+  /** 归属的服务 / 认证系统名。 */
+  service: string;
+  hosts: string[];
+  sha256: string;
+  subject: string;
+  issuer: string;
+  not_before: string;
+  not_after: string;
+  expired: boolean;
+  days_until_expiry: number;
+  enabled: boolean;
+  source: TrustAnchorSource;
+  scope?: "service-wide" | "hosts" | string;
+  created_at: number;
+  updated_at: number;
+  /** 谁登记/上报的：`peer:<name>` / `cred-enroll` / 管理员身份。 */
+  updated_by: string;
+  /** 只有详情接口（或 `include_pem=true`）才带。 */
+  pem?: string;
+}
+
+export interface TrustAnchorsView {
+  revision: number;
+  generated_at: string;
+  anchors: TrustAnchor[];
+  warnings?: string[];
+}
+
+export function listTrustAnchors(includePem = false): Promise<TrustAnchorsView> {
+  return request<TrustAnchorsView>(
+    includePem ? "/trust-anchors?include_pem=true" : "/trust-anchors",
+  );
+}
+
+export function getTrustAnchor(id: string): Promise<TrustAnchor> {
+  return request<TrustAnchor>(`/trust-anchors/${encodeURIComponent(id)}`);
+}
+
+/** 启用/禁用锚；上传的候选锚默认 `enabled=false`，启用后才进入 trust bundle。 */
+export function setTrustAnchorEnabled(
+  id: string,
+  enabled: boolean,
+): Promise<TrustAnchor> {
+  return request<TrustAnchor>(
+    `/trust-anchors/${encodeURIComponent(id)}/${enabled ? "enable" : "disable"}`,
+    { method: "POST" },
+  );
+}
+

@@ -280,6 +280,65 @@ button.peer-endpoint:hover {
   overflow: hidden;
 }
 
+.peer-keys-line {
+  margin-top: 4px;
+}
+
+.peer-keys-toggle {
+  font-size: 11px;
+}
+
+/* 按系统展开的公钥面板：横跨 peer-row 的整行（它本身是 4 列 grid）。 */
+.peer-keys-panel {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.peer-key {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #0a1524;
+}
+
+.peer-key-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.peer-key-id {
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.peer-key-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.peer-key-actions button {
+  padding: 5px 9px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.peer-key-fp {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.peer-key-pem {
+  margin-top: 8px;
+}
+
 .inline-edit {
   display: flex;
   align-items: center;
@@ -1256,6 +1315,90 @@ table.root-rotations .error-text {
   overflow: visible;
   text-overflow: clip;
   color: #ffc9c9;
+}
+
+/* 信任锚表：定宽列，公钥/作用域很长时在格内换行，不把操作列挤掉。 */
+table.trust-anchors {
+  table-layout: fixed;
+}
+
+table.trust-anchors th:nth-child(1) {
+  width: 118px;
+}
+
+table.trust-anchors th:nth-child(2) {
+  width: 220px;
+}
+
+table.trust-anchors th:nth-child(3) {
+  width: 128px;
+}
+
+table.trust-anchors th:nth-child(4) {
+  width: 130px;
+}
+
+table.trust-anchors th:nth-child(5) {
+  width: 164px;
+}
+
+table.trust-anchors th:nth-child(6) {
+  width: 116px;
+}
+
+table.trust-anchors th:nth-child(7) {
+  width: 172px;
+}
+
+table.trust-anchors td {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+table.trust-anchors .anchor-service,
+table.trust-anchors .anchor-id,
+table.trust-anchors .anchor-subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+table.trust-anchors .row-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+table.trust-anchors .row-actions button {
+  padding: 6px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.anchor-pem-row td {
+  background: #0a1524;
+}
+
+.anchor-pem-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+pre.anchor-pem {
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 .error-text {
