@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError, getTrustAnchor, pullPeerTrustAnchors, setTrustAnchorEnabled } from "../api";
 import type { TrustAnchorsView } from "../api";
 import TrustAnchors from "./TrustAnchors";
 
@@ -10,14 +11,15 @@ vi.mock("../api", async (importOriginal) => {
   return {
     ...actual,
     getTrustAnchor: vi.fn(),
+    pullPeerTrustAnchors: vi.fn(),
     setTrustAnchorEnabled: vi.fn(),
   };
 });
 
-import { getTrustAnchor, setTrustAnchorEnabled } from "../api";
-import { makeAnchor } from "../test/fixtures";
+import { makeAnchor, makePeer } from "../test/fixtures";
 
 const mockedGetTrustAnchor = vi.mocked(getTrustAnchor);
+const mockedPullPeerTrustAnchors = vi.mocked(pullPeerTrustAnchors);
 const mockedSetTrustAnchorEnabled = vi.mocked(setTrustAnchorEnabled);
 
 const PEM = "-----BEGIN CERTIFICATE-----\nMIIB-test-pem\n-----END CERTIFICATE-----";
@@ -41,6 +43,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockedGetTrustAnchor.mockResolvedValue({ ...makeAnchor(), pem: PEM });
   mockedSetTrustAnchorEnabled.mockResolvedValue(makeAnchor({ enabled: true }));
+  mockedPullPeerTrustAnchors.mockResolvedValue({
+    peer: "wist-hub",
+    anchors: 2,
+    created: 1,
+    changed: true,
+    revision: "rev-1",
+  });
 });
 
 describe("TrustAnchors 页", () => {
@@ -142,5 +151,87 @@ describe("TrustAnchors 页", () => {
     await user.click(screen.getAllByRole("button", { name: "查看证书" })[0]);
 
     expect(await screen.findByText("detail failed")).toBeInTheDocument();
+  });
+
+  it("一键向各认证系统拉取证书并刷新列表", async () => {
+    const user = userEvent.setup();
+    const onReload = vi.fn();
+    const onReloadPeers = vi.fn();
+    const peers = [
+      makePeer({ name: "wist-hub" }),
+      makePeer({ name: "wist-ingest", endpoint: "https://ingest.local:19303/api/v1/internal/credentials" }),
+      makePeer({ name: "manual-only", endpoint: null }),
+    ];
+    render(
+      <TrustAnchors
+        view={VIEW}
+        loading={false}
+        error={null}
+        onReload={onReload}
+        peers={peers}
+        onReloadPeers={onReloadPeers}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "拉取证书" }));
+
+    await waitFor(() => {
+      expect(mockedPullPeerTrustAnchors).toHaveBeenCalledTimes(2);
+    });
+    expect(mockedPullPeerTrustAnchors).toHaveBeenCalledWith("wist-hub");
+    expect(mockedPullPeerTrustAnchors).toHaveBeenCalledWith("wist-ingest");
+    expect(mockedPullPeerTrustAnchors).not.toHaveBeenCalledWith("manual-only");
+    expect(
+      await screen.findByText(/已从 2 个系统拉取证书：共 4 张（新增 2 张候选，需启用）/),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(onReload).toHaveBeenCalled();
+      expect(onReloadPeers).toHaveBeenCalled();
+    });
+  });
+
+  it("拉取失败时显示友好提示，且不影响成功系统的汇总", async () => {
+    const user = userEvent.setup();
+    mockedPullPeerTrustAnchors
+      .mockRejectedValueOnce(
+        new ApiError(
+          "trust_anchors_pull_unsupported",
+          "pull trust anchors from wist-hub rejected: HTTP 404",
+          409,
+        ),
+      )
+      .mockResolvedValueOnce({
+        peer: "wist-ingest",
+        anchors: 1,
+        created: 0,
+        changed: false,
+        revision: "rev-1",
+      });
+    const peers = [
+      makePeer({ name: "wist-hub" }),
+      makePeer({ name: "wist-ingest", endpoint: "https://ingest.local:19303/api/v1/internal/credentials" }),
+    ];
+    render(<TrustAnchors view={VIEW} loading={false} error={null} onReload={vi.fn()} peers={peers} />);
+
+    await user.click(screen.getByRole("button", { name: "拉取证书" }));
+
+    expect(await screen.findByText(/对方系统版本较旧/)).toBeInTheDocument();
+    expect(screen.queryByText(/HTTP 404/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/已从 1 个系统拉取证书：共 1 张（无变化）/),
+    ).toBeInTheDocument();
+  });
+
+  it("没有带收数地址的系统时拉取按钮禁用", () => {
+    render(
+      <TrustAnchors
+        view={VIEW}
+        loading={false}
+        error={null}
+        onReload={vi.fn()}
+        peers={[makePeer({ name: "manual-only", endpoint: null })]}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "拉取证书" })).toBeDisabled();
   });
 });

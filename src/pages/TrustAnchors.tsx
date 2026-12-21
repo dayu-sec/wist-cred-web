@@ -7,8 +7,8 @@ import {
   anchorStatus,
   formatAnchorIso,
 } from "../anchors";
-import { getTrustAnchor, setTrustAnchorEnabled } from "../api";
-import type { TrustAnchor, TrustAnchorsView } from "../api";
+import { getTrustAnchor, pullPeerTrustAnchors, setTrustAnchorEnabled } from "../api";
+import type { OnboardingPeer, TrustAnchor, TrustAnchorsView } from "../api";
 import { t } from "../i18n";
 import { copyText, describe } from "../ui";
 
@@ -17,6 +17,9 @@ interface Props {
   loading: boolean;
   error: string | null;
   onReload: (quiet?: boolean) => void | Promise<void>;
+  /** 认证系统列表：用于「拉取证书」逐个手动触发。 */
+  peers?: OnboardingPeer[];
+  onReloadPeers?: () => void | Promise<void>;
 }
 
 /**
@@ -26,7 +29,14 @@ interface Props {
  * 再用 `GET /api/v1/trust-anchors/{id}` 取该条的 PEM）。系统上报的锚一律先落
  * 候选 `enabled=false`，管理员在这里确认后启用才进入 trust bundle。
  */
-export default function TrustAnchors({ view, loading, error, onReload }: Props) {
+export default function TrustAnchors({
+  view,
+  loading,
+  error,
+  onReload,
+  peers = [],
+  onReloadPeers,
+}: Props) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [pemById, setPemById] = useState<Record<string, string>>({});
   const [pemLoading, setPemLoading] = useState<string | null>(null);
@@ -34,6 +44,10 @@ export default function TrustAnchors({ view, loading, error, onReload }: Props) 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [pulling, setPulling] = useState(false);
+  const [pullNotice, setPullNotice] = useState<string | null>(null);
+
+  const pullTargets = peers.filter((peer) => Boolean(peer.endpoint));
 
   const anchors = [...(view?.anchors ?? [])].sort((left, right) =>
     left.service === right.service
@@ -83,6 +97,55 @@ export default function TrustAnchors({ view, loading, error, onReload }: Props) 
     window.setTimeout(() => setCopiedId((current) => (current === anchor.id ? null : current)), 1500);
   }
 
+  async function pullAll() {
+    if (pullTargets.length === 0 || pulling) return;
+    setPulling(true);
+    setActionError(null);
+    setPullNotice(null);
+    let systems = 0;
+    let anchors = 0;
+    let created = 0;
+    const failures: string[] = [];
+    try {
+      for (const peer of pullTargets) {
+        try {
+          const result = await pullPeerTrustAnchors(peer.name);
+          systems += 1;
+          anchors += result.anchors;
+          created += result.created;
+        } catch (err) {
+          failures.push(t("{peer}：{err}", "{peer}: {err}", {
+            peer: peer.name,
+            err: describe(err),
+          }));
+        }
+      }
+      if (systems > 0) {
+        setPullNotice(
+          created > 0
+            ? t(
+                "已从 {n} 个系统拉取证书：共 {anchors} 张（新增 {created} 张候选，需启用）。",
+                "Pulled certificates from {n} system(s): {anchors} total ({created} new candidate(s) needing approval).",
+                { n: systems, anchors, created },
+              )
+            : t(
+                "已从 {n} 个系统拉取证书：共 {anchors} 张（无变化）。",
+                "Pulled certificates from {n} system(s): {anchors} total (no changes).",
+                { n: systems, anchors },
+              ),
+        );
+      }
+      if (failures.length > 0) {
+        setActionError(failures.join(t("；", "; ")));
+      }
+    } finally {
+      await Promise.all([Promise.resolve(onReload()), Promise.resolve(onReloadPeers?.())]).catch(
+        () => {},
+      );
+      setPulling(false);
+    }
+  }
+
   const warnings = view?.warnings ?? [];
 
   return (
@@ -102,6 +165,25 @@ export default function TrustAnchors({ view, loading, error, onReload }: Props) 
             <span className="muted small">
               {t("revision {n}", "revision {n}", { n: view?.revision ?? 0 })}
             </span>
+            <button
+              type="button"
+              className="ghost"
+              disabled={loading || pulling || pullTargets.length === 0}
+              title={
+                pullTargets.length === 0
+                  ? t(
+                      "没有带收数地址的认证系统可拉取",
+                      "No auth system with an endpoint to pull from",
+                    )
+                  : t(
+                      "主动向各认证系统拉取最新信任证书（也可在认证系统页逐个拉取）",
+                      "Pull the latest trust certificates from every auth system (you can also pull one at a time under Auth systems)",
+                    )
+              }
+              onClick={() => void pullAll()}
+            >
+              {pulling ? t("拉取中…", "Pulling…") : t("拉取证书", "Pull certificates")}
+            </button>
             <button type="button" className="ghost" disabled={loading} onClick={() => onReload()}>
               {loading ? t("刷新中…", "Refreshing…") : t("刷新", "Refresh")}
             </button>
@@ -110,6 +192,7 @@ export default function TrustAnchors({ view, loading, error, onReload }: Props) 
 
         {error && <div className="banner error">{error}</div>}
         {actionError && <div className="banner error">{actionError}</div>}
+        {pullNotice && <div className="banner link">{pullNotice}</div>}
         {warnings.length > 0 && (
           <div className="banner error">{warnings.join(t("；", "; "))}</div>
         )}

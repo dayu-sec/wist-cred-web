@@ -324,6 +324,8 @@ export default function App() {
           loading={trustAnchorsLoading}
           error={trustAnchorsError}
           onReload={reloadTrustAnchorsStable}
+          peers={boarding?.peers ?? []}
+          onReloadPeers={reloadBoarding}
         />
       ) : tab === "root-keys" ? (
         <RootKeys
