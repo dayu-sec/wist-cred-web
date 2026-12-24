@@ -131,6 +131,48 @@ export function describe(error: unknown): string {
         "The credential was issued but not delivered (older server). If no token is shown above, its plaintext is lost — revoke it and issue a new one.",
       );
     }
+    if (error.code === "subscriber_key_missing") {
+      return t(
+        "有订阅者还没登记公钥（{msg}）：订阅者上线并上报公钥后会自动登记；若心跳已通仍缺失，确认它已升级到支持安全资源的版本（/healthz 上报 secret_public_key）并启用了秘密存储。",
+        "A subscriber has no registered public key yet ({msg}): keys are registered automatically once the subscriber is online and reports one. If the heartbeat is up but the key stays missing, check that the subscriber runs a version with resource-secret support (/healthz reports secret_public_key) and has its secret store enabled.",
+        { msg: error.message },
+      );
+    }
+    if (error.code === "secret_collection_not_empty") {
+      return t(
+        "这个集合里还有条目（{msg}）：先清掉条目再删除集合。",
+        "This collection still has items ({msg}): remove them before deleting the collection.",
+        { msg: error.message },
+      );
+    }
+    if (error.code === "secret_collection_subscribers_locked") {
+      return t(
+        "集合创建后订阅者不可变更（{msg}）：需要改订阅者请删掉集合重建。",
+        "Subscribers are fixed after collection creation ({msg}): delete and recreate the collection to change them.",
+        { msg: error.message },
+      );
+    }
+    if (error.code === "secret_collection_not_found") {
+      return t(
+        "集合不存在（{msg}）：刷新页面后再试。",
+        "The collection no longer exists ({msg}): refresh and try again.",
+        { msg: error.message },
+      );
+    }
+    if (error.code === "secret_not_found") {
+      return t(
+        "条目不存在（{msg}）：可能已被删除，刷新后再试。",
+        "The item no longer exists ({msg}): it may have been deleted — refresh and try again.",
+        { msg: error.message },
+      );
+    }
+    if (error.code === "secret_bad_request") {
+      return t(
+        "请求不合法（{msg}）。",
+        "The request was rejected ({msg}).",
+        { msg: error.message },
+      );
+    }
     return `${error.code}: ${error.message}`;
   }
   return error instanceof Error ? error.message : String(error);

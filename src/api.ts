@@ -457,3 +457,138 @@ export function setTrustAnchorEnabled(
   );
 }
 
+// ── 安全资源（订阅者秘密）────────────────────────────────────────────
+
+/** 一个订阅者登记的公钥（X25519）。`kid` 由公钥推导。 */
+export interface SecretSubscriberKey {
+  peer: string;
+  kid: string;
+  public_key: string;
+  created_at: number;
+}
+
+/** 一个资源集合：分发单位，带订阅者列表。 */
+export interface SecretCollection {
+  name: string;
+  subscribers: string[];
+  created_at: number;
+  updated_at: number;
+  /** 只有列表接口带：集合下条目数。 */
+  items?: number;
+}
+
+/** 一个订阅者的投递状态。 */
+export interface SecretDeliveryState {
+  delivered: boolean;
+  last_error?: string | null;
+  updated_at: number;
+}
+
+/** 一条资源条目（只返回元数据，不回显明文）。 */
+export interface SecretItem {
+  collection: string;
+  key: string;
+  revision: number;
+  cek_id: string;
+  updated_at: number;
+  updated_by: string;
+  subscribers: string[];
+  deliveries: Record<string, SecretDeliveryState>;
+}
+
+/** 一次推送的结果（按订阅者）。 */
+export interface SecretDeliveryResult {
+  subscriber: string;
+  delivered: boolean;
+  error?: string;
+}
+
+export interface SecretItemResult {
+  item: SecretItem;
+  deliveries: SecretDeliveryResult[];
+}
+
+export interface SecretDeletionResult {
+  deleted: boolean;
+  collection: string;
+  key: string;
+  revision: number;
+  deliveries: SecretDeliveryResult[];
+}
+
+export function listSecretCollections(): Promise<SecretCollection[]> {
+  return request<{ collections: SecretCollection[] }>("/secret-collections").then(
+    (body) => body.collections,
+  );
+}
+
+export function upsertSecretCollection(
+  name: string,
+  subscribers: string[],
+): Promise<SecretCollection> {
+  return request<SecretCollection>(`/secret-collections/${encodeURIComponent(name)}`, {
+    method: "PUT",
+    body: JSON.stringify({ subscribers }),
+  });
+}
+
+export function deleteSecretCollection(name: string): Promise<{ deleted: boolean; collection: string }> {
+  return request<{ deleted: boolean; collection: string }>(
+    `/secret-collections/${encodeURIComponent(name)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function listSecretItems(collection: string): Promise<SecretItem[]> {
+  return request<{ collection: string; items: SecretItem[] }>(
+    `/secret-collections/${encodeURIComponent(collection)}/items`,
+  ).then((body) => body.items);
+}
+
+export function putSecretItem(
+  collection: string,
+  key: string,
+  value: string,
+): Promise<SecretItemResult> {
+  return request<SecretItemResult>(
+    `/secret-collections/${encodeURIComponent(collection)}/items/${encodeURIComponent(key)}`,
+    { method: "PUT", body: JSON.stringify({ value }) },
+  );
+}
+
+export function deleteSecretItem(
+  collection: string,
+  key: string,
+): Promise<SecretDeletionResult> {
+  return request<SecretDeletionResult>(
+    `/secret-collections/${encodeURIComponent(collection)}/items/${encodeURIComponent(key)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function redeliverSecretItem(
+  collection: string,
+  key: string,
+): Promise<SecretItemResult> {
+  return request<SecretItemResult>(
+    `/secret-collections/${encodeURIComponent(collection)}/items/${encodeURIComponent(key)}/redeliver`,
+    { method: "POST" },
+  );
+}
+
+export function listSecretKeys(): Promise<SecretSubscriberKey[]> {
+  return request<{ keys: SecretSubscriberKey[] }>("/secret-keys").then(
+    (body) => body.keys,
+  );
+}
+
+export function registerSecretKey(
+  peer: string,
+  publicKey: string,
+): Promise<SecretSubscriberKey> {
+  return request<{ key: SecretSubscriberKey }>(
+    `/peers/${encodeURIComponent(peer)}/secret-key`,
+    { method: "PUT", body: JSON.stringify({ public_key: publicKey }) },
+  ).then((body) => body.key);
+}
+

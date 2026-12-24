@@ -21,6 +21,8 @@ import { AUTH_CHANGED_EVENT, clearPassword, getPassword } from "./auth";
 import { BrandMark } from "./BrandMark";
 import Credentials from "./pages/Credentials";
 import RootKeys from "./pages/RootKeys";
+import SecretCollections from "./pages/SecretCollections";
+import SecretItems from "./pages/SecretItems";
 import Systems from "./pages/Systems";
 import TrustAnchors from "./pages/TrustAnchors";
 import { setAppLocale, t, useLocale } from "./i18n";
@@ -29,13 +31,29 @@ import { describe } from "./ui";
 
 const VERSION = import.meta.env.VITE_APP_VERSION ?? "";
 
-/** 四个页面。用 hash 路由，刷新和分享都能落回同一页（不引 react-router）。 */
-type Tab = "credentials" | "systems" | "trust-anchors" | "root-keys";
+/** 六个页面。用 hash 路由，刷新和分享都能落回同一页（不引 react-router）。 */
+type Tab =
+  | "credentials"
+  | "systems"
+  | "trust-anchors"
+  | "secret-collections"
+  | "secret-items"
+  | "root-keys";
 
 const TABS: { key: Tab; label: () => string; hash: string }[] = [
   { key: "credentials", label: () => t("访问凭证", "Credentials"), hash: "#/credentials" },
   { key: "systems", label: () => t("认证系统", "Systems"), hash: "#/systems" },
   { key: "trust-anchors", label: () => t("信任证书", "Trusted certificates"), hash: "#/trust-anchors" },
+  {
+    key: "secret-collections",
+    label: () => t("资源订阅", "Subscriptions"),
+    hash: "#/secret-collections",
+  },
+  {
+    key: "secret-items",
+    label: () => t("资源管理", "Resource management"),
+    hash: "#/secret-items",
+  },
   { key: "root-keys", label: () => t("根密钥", "Root keys"), hash: "#/root-keys" },
 ];
 
@@ -46,6 +64,8 @@ function tabFromHash(): Tab {
 export default function App() {
   const locale = useLocale();
   const [tab, setTab] = useState<Tab>(tabFromHash);
+  /** 从「资源集合」页点「管理条目」时带过去的集合名。 */
+  const [secretCollection, setSecretCollection] = useState<string | null>(null);
 
   // 登录态：口令是本标签页里的（见 auth.ts）；`locked` = 服务端说“需要口令”。
   const [locked, setLocked] = useState(false);
@@ -317,6 +337,19 @@ export default function App() {
           onReload={() => void reloadBoarding()}
           onReloadAnchors={reloadTrustAnchorsStable}
           onGoCredentials={() => go("credentials")}
+        />
+      ) : tab === "secret-collections" ? (
+        <SecretCollections
+          peers={boarding?.peers ?? []}
+          onManageItems={(collection) => {
+            setSecretCollection(collection);
+            go("secret-items");
+          }}
+        />
+      ) : tab === "secret-items" ? (
+        <SecretItems
+          initialCollection={secretCollection}
+          onGoCollections={() => go("secret-collections")}
         />
       ) : tab === "trust-anchors" ? (
         <TrustAnchors
