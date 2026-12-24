@@ -8,7 +8,12 @@ import {
   putSecretItem,
   redeliverSecretItem,
 } from "../api";
-import type { SecretCollection, SecretDeliveryResult, SecretItem } from "../api";
+import type {
+  SecretCollection,
+  SecretDeliveryResult,
+  SecretItem,
+  SecretPendingItem,
+} from "../api";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { t } from "../i18n";
 import { describe, formatTime } from "../ui";
@@ -50,6 +55,11 @@ export default function SecretItems({ initialCollection, onGoCollections }: Prop
 
   const [selected, setSelected] = useState<string | null>(null);
   const [items, setItems] = useState<SecretItem[]>([]);
+  const [pending, setPending] = useState<SecretPendingItem[]>([]);
+  const [undeclared, setUndeclared] = useState<string[]>([]);
+  const [displayName, setDisplayName] = useState<string | null>(null);
+  const [declaredBy, setDeclaredBy] = useState<string[]>([]);
+  const [schemaConflict, setSchemaConflict] = useState<string | null>(null);
   const [itemsLoading, setItemsLoading] = useState(false);
 
   const [itemKey, setItemKey] = useState("");
@@ -90,7 +100,13 @@ export default function SecretItems({ initialCollection, onGoCollections }: Prop
   const reloadItems = useCallback(async (name: string) => {
     setItemsLoading(true);
     try {
-      setItems(await listSecretItems(name));
+      const view = await listSecretItems(name);
+      setItems(view.items);
+      setPending(view.pending ?? []);
+      setUndeclared(view.undeclared ?? []);
+      setDisplayName(view.display_name ?? null);
+      setDeclaredBy(view.declared_by ?? []);
+      setSchemaConflict(view.conflict ?? null);
     } catch (err) {
       setActionError(describe(err));
     } finally {
@@ -101,6 +117,11 @@ export default function SecretItems({ initialCollection, onGoCollections }: Prop
   useEffect(() => {
     if (!selected) {
       setItems([]);
+      setPending([]);
+      setUndeclared([]);
+      setDisplayName(null);
+      setDeclaredBy([]);
+      setSchemaConflict(null);
       return;
     }
     void reloadItems(selected);
@@ -192,7 +213,12 @@ export default function SecretItems({ initialCollection, onGoCollections }: Prop
               {selected
                 ? itemsLoading
                   ? t("加载中…", "Loading…")
-                  : t("{n} 条", "{n} item(s)", { n: items.length })
+                  : pending.length > 0
+                    ? t("{n} 条（{pending} 个待填值）", "{n} item(s) ({pending} pending)", {
+                        n: items.length + pending.length,
+                        pending: pending.length,
+                      })
+                    : t("{n} 条", "{n} item(s)", { n: items.length })
                 : t("未选择集合", "No collection selected")}
             </span>
             <button type="button" className="ghost" onClick={onGoCollections}>
@@ -232,12 +258,29 @@ export default function SecretItems({ initialCollection, onGoCollections }: Prop
                   title={collection.subscribers.join(" · ") || t("无订阅者", "no subscribers")}
                   onClick={() => setSelected(collection.name)}
                 >
-                  {collection.name}
+                  {collection.display_name ? collection.display_name : collection.name}
                   <span className="badge">{collection.items ?? 0}</span>
                 </button>
               ))}
             </div>
 
+            {displayName && displayName !== selected && (
+              <p className="field-hint secret-items-hint">
+                {t("集合：{name}", "Collection: {name}", { name: selected ?? "" })}
+              </p>
+            )}
+            {declaredBy.length > 0 && (
+              <p className="field-hint secret-items-hint">
+                {t(
+                  "定义由 {peers} 声明；待填值条目只显示占位，不会产生空密文或投递。",
+                  "Declared by {peers}; pending items are placeholders only — no empty ciphertext or delivery is created.",
+                  { peers: declaredBy.join(" · ") },
+                )}
+              </p>
+            )}
+            {schemaConflict && (
+              <div className="banner error">{schemaConflict}</div>
+            )}
             <p className="field-hint secret-items-hint">
               {t(
                 "保存会加密并推送给全部订阅者；页面不回显明文，修改请重新输入值。",
@@ -287,7 +330,7 @@ export default function SecretItems({ initialCollection, onGoCollections }: Prop
               </div>
             </form>
 
-            {items.length === 0 ? (
+            {items.length === 0 && pending.length === 0 ? (
               <p className="muted empty">
                 {itemsLoading
                   ? t("加载中…", "Loading…")
@@ -305,11 +348,45 @@ export default function SecretItems({ initialCollection, onGoCollections }: Prop
                   </tr>
                 </thead>
                 <tbody>
+                  {pending.map((item) => (
+                    <tr key={`pending:${item.key}`}>
+                      <td className="mono">
+                        {item.key}
+                        <div className="small muted">
+                          {item.deleted
+                            ? t("已声明但已删除，待重新填值", "Declared but deleted; refill needed")
+                            : t("已声明未填值", "Declared, value not set")}
+                        </div>
+                      </td>
+                      <td className="small">—</td>
+                      <td className="small">—</td>
+                      <td className="small muted">
+                        {t("尚未发布", "Not published")}
+                      </td>
+                      <td className="row-actions">
+                        <button
+                          type="button"
+                          className="ghost"
+                          onClick={() => {
+                            setItemKey(item.key);
+                            setItemValue("");
+                          }}
+                        >
+                          {t("填值", "Fill value")}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
                   {items.map((item) => (
                     <tr key={item.key}>
                       <td className="mono">
                         {item.key}
                         <div className="small muted">cek {item.cek_id.slice(0, 12)}…</div>
+                        {undeclared.includes(item.key) && (
+                          <div className="small muted">
+                            {t("未在定义表中声明", "Not declared in schema")}
+                          </div>
+                        )}
                       </td>
                       <td className="small">#{item.revision}</td>
                       <td className="small">

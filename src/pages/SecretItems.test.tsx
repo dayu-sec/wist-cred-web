@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { SecretCollection, SecretItem } from "../api";
+import type { SecretCollection, SecretItem, SecretItemsView } from "../api";
 import SecretItems from "./SecretItems";
 
 vi.mock("../api", async (importOriginal) => {
@@ -42,6 +42,20 @@ function collection(overrides: Partial<SecretCollection> = {}): SecretCollection
   };
 }
 
+function view(overrides: Partial<SecretItemsView> = {}): SecretItemsView {
+  return {
+    collection: "gateway-maintenance",
+    display_name: "网关维护码",
+    declared: true,
+    declared_by: ["wist-center"],
+    conflict: null,
+    items: [item()],
+    pending: [],
+    undeclared: [],
+    ...overrides,
+  };
+}
+
 function item(overrides: Partial<SecretItem> = {}): SecretItem {
   return {
     collection: "gateway-maintenance",
@@ -61,7 +75,7 @@ function item(overrides: Partial<SecretItem> = {}): SecretItem {
 beforeEach(() => {
   vi.clearAllMocks();
   mockedCollections.mockResolvedValue([collection()]);
-  mockedItems.mockResolvedValue([item()]);
+  mockedItems.mockResolvedValue(view());
   mockedPut.mockResolvedValue({
     item: item({ revision: 2 }),
     deliveries: [{ subscriber: "stack-dev-peer", delivered: true }],
@@ -106,7 +120,9 @@ describe("SecretItems 页", () => {
       collection({ name: "abc", subscribers: ["wist-center"], items: 0 }),
     ]);
     mockedItems.mockImplementation(async (name) =>
-      name === "abc" ? [] : [item()],
+      name === "abc"
+        ? view({ collection: "abc", items: [], declared: false, declared_by: [] })
+        : view(),
     );
     renderPage();
     await screen.findByText("X4");
@@ -117,6 +133,42 @@ describe("SecretItems 页", () => {
       expect(mockedItems).toHaveBeenCalledWith("abc");
     });
     expect(screen.getByText(/这个集合还没有条目/)).toBeInTheDocument();
+  });
+
+  it("展示定义表声明的待填值条目，点「填值」会预填条目名", async () => {
+    const user = userEvent.setup();
+    mockedItems.mockResolvedValue(
+      view({
+        pending: [
+          { key: "gw-002", deleted: false },
+          { key: "gw-003", deleted: true },
+        ],
+      }),
+    );
+    renderPage();
+
+    expect(await screen.findByText("gw-002")).toBeInTheDocument();
+    expect(screen.getByText("已声明未填值")).toBeInTheDocument();
+    expect(screen.getByText("已声明但已删除，待重新填值")).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole("button", { name: "填值" })[0]);
+    expect(screen.getByLabelText("条目名")).toHaveValue("gw-002");
+  });
+
+  it("展示定义冲突与未声明条目，但保留已有键值", async () => {
+    mockedItems.mockResolvedValue(
+      view({
+        conflict: "declarations from wist-center, wist-hub disagree on collection",
+        undeclared: ["X4"],
+      }),
+    );
+    renderPage();
+
+    expect(
+      await screen.findByText(/declarations from wist-center, wist-hub disagree/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("未在定义表中声明")).toBeInTheDocument();
+    expect(screen.getByText("X4")).toBeInTheDocument();
   });
 
   it("从集合页带过来的 initialCollection 会被选中", async () => {

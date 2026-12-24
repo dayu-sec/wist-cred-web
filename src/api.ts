@@ -470,11 +470,73 @@ export interface SecretSubscriberKey {
 /** 一个资源集合：分发单位，带订阅者列表。 */
 export interface SecretCollection {
   name: string;
+  /** 展示名（来自定义表或人工填写）；纯展示用途。 */
+  display_name?: string | null;
   subscribers: string[];
   created_at: number;
   updated_at: number;
   /** 只有列表接口带：集合下条目数。 */
   items?: number;
+}
+
+/** 已声明但尚未填值的条目（不是 SecretItem，不产生 revision / 投递）。 */
+export interface SecretPendingItem {
+  key: string;
+  /** 曾经填过值但被删除了（有墓碑），需要重新填值。 */
+  deleted: boolean;
+}
+
+/** 某个订阅者（声明方）最新一次同步到的定义表快照状态。 */
+export interface SecretSchemaSource {
+  peer: string;
+  revision: string;
+  fetched_at: number;
+  generated_at: number;
+  collections: number;
+  supported?: boolean | null;
+  last_attempt_at?: number | null;
+  last_success_at?: number | null;
+  last_error?: string | null;
+  last_trigger?: string | null;
+}
+
+/** 定义表对账后的集合视图：是否存在、订阅者是否匹配、待填值条目。 */
+export interface SecretSchemaCollectionView {
+  key: string;
+  display_name?: string | null;
+  items: string[];
+  declared_by: string[];
+  conflict?: string | null;
+  exists: boolean;
+  subscribers: string[];
+  missing_subscribers: string[];
+  active_items: number;
+  pending_items: SecretPendingItem[];
+}
+
+export interface SecretSchemasView {
+  sources: SecretSchemaSource[];
+  collections: SecretSchemaCollectionView[];
+}
+
+export interface SecretSchemaPullResult {
+  peer: string;
+  collections: number;
+  changed: boolean;
+  revision: string;
+  pending: number;
+}
+
+/** 一个集合的条目页视图：已填值条目 + 定义表声明的待填值条目。 */
+export interface SecretItemsView {
+  collection: string;
+  display_name?: string | null;
+  declared: boolean;
+  declared_by: string[];
+  conflict?: string | null;
+  items: SecretItem[];
+  pending: SecretPendingItem[];
+  undeclared: string[];
 }
 
 /** 一个订阅者的投递状态。 */
@@ -525,10 +587,14 @@ export function listSecretCollections(): Promise<SecretCollection[]> {
 export function upsertSecretCollection(
   name: string,
   subscribers: string[],
+  displayName?: string,
 ): Promise<SecretCollection> {
   return request<SecretCollection>(`/secret-collections/${encodeURIComponent(name)}`, {
     method: "PUT",
-    body: JSON.stringify({ subscribers }),
+    body: JSON.stringify({
+      subscribers,
+      ...(displayName && displayName.trim() ? { display_name: displayName.trim() } : {}),
+    }),
   });
 }
 
@@ -539,10 +605,21 @@ export function deleteSecretCollection(name: string): Promise<{ deleted: boolean
   );
 }
 
-export function listSecretItems(collection: string): Promise<SecretItem[]> {
-  return request<{ collection: string; items: SecretItem[] }>(
+export function listSecretItems(collection: string): Promise<SecretItemsView> {
+  return request<SecretItemsView>(
     `/secret-collections/${encodeURIComponent(collection)}/items`,
-  ).then((body) => body.items);
+  );
+}
+
+export function listSecretSchemas(): Promise<SecretSchemasView> {
+  return request<SecretSchemasView>("/secret-schemas");
+}
+
+export function pullSecretSchema(peer: string): Promise<SecretSchemaPullResult> {
+  return request<SecretSchemaPullResult>(
+    `/peers/${encodeURIComponent(peer)}/secret-schema/pull`,
+    { method: "POST" },
+  );
 }
 
 export function putSecretItem(

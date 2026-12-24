@@ -5,11 +5,15 @@ import {
   deleteSecretCollection,
   listSecretCollections,
   listSecretKeys,
+  listSecretSchemas,
+  pullSecretSchema,
   upsertSecretCollection,
 } from "../api";
 import type {
   OnboardingPeer,
   SecretCollection,
+  SecretSchemaCollectionView,
+  SecretSchemasView,
   SecretSubscriberKey,
 } from "../api";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -24,22 +28,29 @@ interface Props {
 }
 
 /**
- * 安全资源 · 资源集合：订阅关系（集合 → 订阅者）。
+ * 安全资源 · 资源集合：订阅关系（集合 → 订阅者）+ 订阅者声明的集合定义表。
  *
  * 条目的增删改在「资源管理」页（两页分开，避免一个页面里既有集合配置又有条目操作）。
  */
 export default function SecretCollections({ peers, onManageItems }: Props) {
   const [collections, setCollections] = useState<SecretCollection[]>([]);
   const [keys, setKeys] = useState<SecretSubscriberKey[]>([]);
+  const [schemas, setSchemas] = useState<SecretSchemasView>({ sources: [], collections: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const [collectionName, setCollectionName] = useState("");
+  const [collectionDisplayName, setCollectionDisplayName] = useState("");
   const [collectionSubscribers, setCollectionSubscribers] = useState<string[]>([]);
+  /** 当前表单是否由定义表预填（集合 key 只读，避免手输写错）。 */
+  const [collectionFromSchema, setCollectionFromSchema] = useState(false);
   const [collectionBusy, setCollectionBusy] = useState(false);
   const [expandedCollection, setExpandedCollection] = useState<string | null>(null);
+
+  const [schemaPeer, setSchemaPeer] = useState("");
+  const [pullingSchema, setPullingSchema] = useState(false);
 
   const [pendingDeleteCollection, setPendingDeleteCollection] =
     useState<SecretCollection | null>(null);
@@ -48,12 +59,14 @@ export default function SecretCollections({ peers, onManageItems }: Props) {
   const reload = useCallback(async () => {
     setLoading(true);
     try {
-      const [nextCollections, nextKeys] = await Promise.all([
+      const [nextCollections, nextKeys, nextSchemas] = await Promise.all([
         listSecretCollections(),
         listSecretKeys(),
+        listSecretSchemas(),
       ]);
       setCollections(nextCollections);
       setKeys(nextKeys);
+      setSchemas(nextSchemas);
       setError(null);
     } catch (err) {
       setError(describe(err));
@@ -71,9 +84,21 @@ export default function SecretCollections({ peers, onManageItems }: Props) {
       ...peers.map((peer) => peer.name),
       ...collections.flatMap((collection) => collection.subscribers),
       ...keys.map((key) => key.peer),
+      ...schemas.sources.map((source) => source.peer),
       ...collectionSubscribers,
     ]),
   ).sort();
+
+  const schemaPeerOptions = Array.from(
+    new Set([
+      ...peers.map((peer) => peer.name),
+      ...schemas.sources.map((source) => source.peer),
+      ...(schemaPeer.trim() ? [schemaPeer.trim()] : []),
+    ]),
+  ).sort();
+  const effectiveSchemaPeer =
+    schemaPeer ||
+    (schemaPeerOptions.includes("wist-center") ? "wist-center" : schemaPeerOptions[0] ?? "");
 
   async function submitCollection(event: FormEvent) {
     event.preventDefault();
@@ -81,9 +106,11 @@ export default function SecretCollections({ peers, onManageItems }: Props) {
     if (!name || collectionSubscribers.length === 0) return;
     setCollectionBusy(true);
     try {
-      await upsertSecretCollection(name, collectionSubscribers);
+      await upsertSecretCollection(name, collectionSubscribers, collectionDisplayName);
       setCollectionName("");
+      setCollectionDisplayName("");
       setCollectionSubscribers([]);
+      setCollectionFromSchema(false);
       setActionError(null);
       setNotice(t("集合已创建：{name}", "Collection created: {name}", { name }));
       await reload();
@@ -130,6 +157,42 @@ export default function SecretCollections({ peers, onManageItems }: Props) {
     setExpandedCollection((current) => (current === name ? null : name));
   }
 
+  async function pullSchema() {
+    const peer = effectiveSchemaPeer;
+    if (!peer) return;
+    setPullingSchema(true);
+    setActionError(null);
+    try {
+      const result = await pullSecretSchema(peer);
+      setNotice(
+        t(
+          "已从 {peer} 拉取集合定义：{collections} 个集合，{pending} 个待填值条目",
+          "Pulled collection schema from {peer}: {collections} collection(s), {pending} pending item(s)",
+          { peer, collections: result.collections, pending: result.pending },
+        ),
+      );
+      await reload();
+    } catch (err) {
+      setActionError(describe(err));
+    } finally {
+      setPullingSchema(false);
+    }
+  }
+
+  function prefillFromSchema(declaration: SecretSchemaCollectionView) {
+    setCollectionName(declaration.key);
+    setCollectionDisplayName(declaration.display_name ?? "");
+    setCollectionSubscribers([...declaration.declared_by]);
+    setCollectionFromSchema(true);
+    setNotice(
+      t(
+        "已按定义预填集合 {key}；请确认订阅者后点击「新建集合」。",
+        "Prefilled collection {key} from the schema; confirm subscribers and click Create collection.",
+        { key: declaration.key },
+      ),
+    );
+  }
+
   async function confirmDeleteCollection() {
     if (!pendingDeleteCollection) return;
     setDeleting(true);
@@ -157,6 +220,163 @@ export default function SecretCollections({ peers, onManageItems }: Props) {
       <section className="panel">
         <div className="panel-head">
           <div>
+            <h2>{t("集合定义（来自订阅者）", "Collection schema (from subscribers)")}</h2>
+          </div>
+          <div className="head-actions">
+            <select
+              aria-label={t("定义来源订阅者", "Schema source subscriber")}
+              value={effectiveSchemaPeer}
+              disabled={schemaPeerOptions.length === 0 || pullingSchema}
+              onChange={(event) => setSchemaPeer(event.target.value)}
+            >
+              {schemaPeerOptions.map((peer) => (
+                <option key={peer} value={peer}>
+                  {peer}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={!effectiveSchemaPeer || pullingSchema}
+              onClick={() => void pullSchema()}
+            >
+              {pullingSchema
+                ? t("拉取中…", "Pulling…")
+                : t("拉取定义", "Pull schema")}
+            </button>
+          </div>
+        </div>
+
+        {schemas.sources.length === 0 ? (
+          <p className="muted empty">
+            {t(
+              "还没有拉取过定义表。选择订阅者（如 wist-center）后点击「拉取定义」。",
+              "No schema pulled yet. Pick a subscriber (e.g. wist-center) and click Pull schema.",
+            )}
+          </p>
+        ) : (
+          <>
+            <div className="secret-schema-sources">
+              {schemas.sources.map((source) => (
+                <div key={source.peer} className="small">
+                  <span className="mono">{source.peer}</span>
+                  <span className="muted">
+                    {" · "}
+                    {t("同步于", "synced")} {formatTime(source.fetched_at)}
+                    {" · "}
+                    {source.collections} {t("个集合", "collection(s)")}
+                    {source.last_error ? (
+                      <span className="state revoked" title={source.last_error}>
+                        {" · "}
+                        {t("最近拉取失败", "last pull failed")}
+                      </span>
+                    ) : null}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {schemas.collections.length === 0 ? (
+              <p className="muted empty">
+                {t("定义表里没有声明任何集合。", "The schema declares no collections.")}
+              </p>
+            ) : (
+              <table className="secret-table">
+                <thead>
+                  <tr>
+                    <th>{t("集合", "Collection")}</th>
+                    <th>{t("声明者 / 订阅者", "Declared by / subscribers")}</th>
+                    <th>{t("条目进度", "Items")}</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {schemas.collections.map((declaration) => (
+                    <tr key={declaration.key}>
+                      <td className="mono">
+                        {declaration.display_name && (
+                          <div className="small">{declaration.display_name}</div>
+                        )}
+                        <div>{declaration.key}</div>
+                        {declaration.conflict && (
+                          <div className="small state revoked">{declaration.conflict}</div>
+                        )}
+                      </td>
+                      <td className="small">
+                        <div>{declaration.declared_by.join(" · ")}</div>
+                        {declaration.exists ? (
+                          <div className="muted">
+                            {declaration.subscribers.join(" · ")}
+                          </div>
+                        ) : (
+                          <div className="muted">
+                            {t("集合尚未创建", "Collection not created yet")}
+                          </div>
+                        )}
+                        {declaration.missing_subscribers.length > 0 && (
+                          <div className="state revoked">
+                            {t(
+                              "订阅者不一致：缺少 {peers}（订阅者固化，需删除重建）",
+                              "Subscriber mismatch: missing {peers} (subscribers are fixed; delete and recreate)",
+                              { peers: declaration.missing_subscribers.join(" · ") },
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="small">
+                        {t(
+                          "已填 {active} / 共 {total}",
+                          "{active} filled / {total} total",
+                          {
+                            active: declaration.active_items,
+                            total: declaration.items.length,
+                          },
+                        )}
+                        {declaration.pending_items.length > 0 && (
+                          <div className="muted">
+                            {t(
+                              "{n} 个待填值",
+                              "{n} pending",
+                              { n: declaration.pending_items.length },
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="row-actions">
+                        {!declaration.exists ? (
+                          <button
+                            type="button"
+                            className="ghost"
+                            disabled={
+                              declaration.conflict !== null &&
+                              declaration.conflict !== undefined
+                            }
+                            onClick={() => prefillFromSchema(declaration)}
+                          >
+                            {t("按定义创建", "Create from schema")}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="ghost"
+                            onClick={() => onManageItems(declaration.key)}
+                          >
+                            {t("管理条目", "Manage items")}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </>
+        )}
+      </section>
+
+      <section className="panel">
+        <div className="panel-head">
+          <div>
             <h2>{t("资源集合", "Resource collections")}</h2>
           </div>
           <span className="muted small">
@@ -167,10 +387,11 @@ export default function SecretCollections({ peers, onManageItems }: Props) {
         <form onSubmit={(event) => void submitCollection(event)}>
           <div className="grid">
             <label>
-              {t("集合名", "Collection name")}
+              {t("集合 key", "Collection key")}
               <input
                 required
                 value={collectionName}
+                readOnly={collectionFromSchema}
                 placeholder="gateway-maintenance"
                 pattern="[A-Za-z0-9._-]+"
                 title={t(
@@ -180,10 +401,28 @@ export default function SecretCollections({ peers, onManageItems }: Props) {
                 onChange={(event) => setCollectionName(event.target.value)}
               />
             </label>
+            <label>
+              {t("展示名（可选）", "Display name (optional)")}
+              <input
+                value={collectionDisplayName}
+                readOnly={collectionFromSchema}
+                placeholder={t("网关维护码", "Gateway maintenance")}
+                onChange={(event) => setCollectionDisplayName(event.target.value)}
+              />
+            </label>
             <div className="field">
               <span className="field-label">
                 {t("订阅者（至少选择一个）", "Subscribers (pick at least one)")}
               </span>
+              {collectionFromSchema && (
+                <button
+                  type="button"
+                  className="linklike small"
+                  onClick={() => setCollectionFromSchema(false)}
+                >
+                  {t("不再锁定定义预填", "Stop locking schema prefill")}
+                </button>
+              )}
               {subscriberOptions.length === 0 ? (
                 <span className="field-hint">
                   {t(
@@ -259,7 +498,12 @@ export default function SecretCollections({ peers, onManageItems }: Props) {
               {collections.map((collection) => (
                 <Fragment key={collection.name}>
                   <tr>
-                    <td className="mono">{collection.name}</td>
+                    <td className="mono">
+                      {collection.display_name && (
+                        <div className="small">{collection.display_name}</div>
+                      )}
+                      <div>{collection.name}</div>
+                    </td>
                     <td className="small">
                       {collection.subscribers.length > 0 ? (
                         <div className="secret-subscribers-cell">
